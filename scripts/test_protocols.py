@@ -138,6 +138,27 @@ class ProtocolTests(unittest.TestCase):
             subscription=json.loads((p.ROOT.parent/'protocol-subscriptions.json').read_text())['identity']
             self.assertEqual([c['protocol'] for c in subscription['connections']],['qwdtt','freeturn'])
 
+    def test_csqtt_session_count_requires_a_fresh_poll(self):
+        name='csqtt-2.5.0'
+        user=dict(sub_id='identity',password='native',comment='Person',vk_hash='',expires_at=0,is_deactivated=0,
+                  total_bytes=0,up_bytes=0,down_bytes=0,max_down_mbps=0,max_up_mbps=0,max_devices=1)
+        with p.locked():
+            state=p.state();state['profiles'][name]=True
+            state['bundles']={'identity':{'members':{name:'test-password'}}};p.save(state)
+        rows={name:[dict(password='test-password',enabled=True,link='csqtt://example',active_sessions=2)]}
+        subscription=p.ROOT.parent/'protocol-subscriptions.json'
+        with patch.object(p,'native_users',return_value=[user]), patch.object(p,'selected_protocols',return_value=[name]), patch.object(p,'mutate_user'):
+            _,errors=p.sync_subscription_bundles(rows,{name})
+            self.assertEqual(errors,[])
+            connection=json.loads(subscription.read_text())['identity']['connections'][0]
+            self.assertEqual(connection['active_sessions'],2)
+            self.assertGreater(connection['observed_at'],0)
+            _,errors=p.sync_subscription_bundles(rows,set())
+            self.assertEqual(errors,[])
+            connection=json.loads(subscription.read_text())['identity']['connections'][0]
+            self.assertNotIn('active_sessions',connection)
+            self.assertEqual(connection['link'],'csqtt://example')
+
     def test_freeturn_uri_fixes_mode_and_embeds_original_wg_field(self):
         folder=p.directory('freeturn');folder.mkdir(parents=True);(folder/'wg-public').write_text('server-public')
         meta={'private_key':'private','ip':'10.72.0.2','public_key':'public','name':'User'}
