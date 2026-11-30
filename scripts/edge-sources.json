@@ -5,5 +5,6 @@
   "masterdns": {"repo":"masterking32/MasterDnsVPN", "revision":"4052a6b95e758adf2dc26fa1fe527457e58d627c", "package":"./cmd/server"},
   "cottendns": {"repo":"TaJirax/cottenDNS", "revision":"ac8e86ed83a5006ab320468daaebe759d9574da6", "package":"./cmd/server"},
   "soar": {"repo":"getlantern/soar", "revision":"fea80aae6c60a9f27d7358e5f967cbc9b57bb37d", "version":"v0.2.4", "package":"adapter"},
-  "openflux": {"repo":"p1neappleXpress/OpenFlux", "revision":"f492a1a33b7581ad8f88118f97e0b866adda3cdc", "package":"."}
+  "openflux": {"repo":"p1neappleXpress/OpenFlux", "revision":"f492a1a33b7581ad8f88118f97e0b866adda3cdc", "package":"."},
+  "olcrtc": {"repo":"ghostlane-project/olcrtc", "revision":"42dd44d28883bd42d31dbed9fee5313599a23406", "version":"v0.15.1", "package":"./cmd/olcrtc"}
 }

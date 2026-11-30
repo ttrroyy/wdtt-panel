@@ -82,7 +82,7 @@ def build(name, destination, cache):
     license_dir=destination/'licenses'/name;license_dir.mkdir(parents=True,exist_ok=True)
     root=Path(env['GOPATH'])/'pkg/mod'/(s['module']+'@'+s['version']) if name=='dnstt' else source(name,cache)
     for path in root.iterdir():
-        if path.is_file() and (path.name.upper().startswith(('LICENSE','COPYING')) or path.name in ('README.md','README')):shutil.copy2(path,license_dir/path.name)
+        if path.is_file() and (path.name.upper().startswith(('LICENSE','COPYING')) or path.name in ('README.md','README','NOTICE')):shutil.copy2(path,license_dir/path.name)
     (license_dir/'source.json').write_text(json.dumps(s,indent=2))
 
 

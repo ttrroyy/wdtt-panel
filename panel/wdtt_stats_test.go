@@ -20,6 +20,23 @@ func TestServerStatsFresh(t *testing.T) {
 	}
 }
 
+func TestProtocolSessionsIgnoreStaleData(t *testing.T) {
+	now := time.Unix(1000, 0)
+	zero, two, stale := 0, 2, 8
+	bundle := protocolSubscription{Connections: []protocolSubscriptionConnection{
+		{ActiveSessions: &zero, ObservedAt: 990},
+		{ActiveSessions: &two, ObservedAt: 999},
+		{ActiveSessions: &stale, ObservedAt: 940},
+		{ActiveSessions: &stale, ObservedAt: 1001},
+	}}
+	if count, available := bundle.liveSessions(now); count != 2 || !available {
+		t.Fatalf("liveSessions = %d, %t; want 2, true", count, available)
+	}
+	if _, available := bundle.liveSessions(now.Add(time.Minute * 2)); available {
+		t.Fatal("expired session totals must not be shown")
+	}
+}
+
 func TestServerStatsFreshRespectsInterval(t *testing.T) {
 	now := time.Now().Unix()
 	s := &ServerStats{Timestamp: now - 6, StatsIntervalSec: 5}

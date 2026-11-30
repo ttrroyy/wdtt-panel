@@ -111,7 +111,7 @@ if [[ ! -x /root/.cargo/bin/rustup ]]; then
 fi
 /root/.cargo/bin/rustup toolchain install 1.97.1 --profile minimal
 step "Сборка ядер протоколов"
-for protocol in qwdtt wdtt-plus csqtt-2.1.9 csqtt-2.5.0 freeturn csqtt-2.5.3-community mrtt dnstt vaydns slipstream masterdns cottendns soar openflux; do
+for protocol in qwdtt wdtt-plus csqtt-2.1.9 csqtt-2.5.0 freeturn csqtt-2.5.3-community mrtt dnstt vaydns slipstream masterdns cottendns soar openflux olcrtc; do
     case "$protocol" in
         wdtt) ;;
         qwdtt|wdtt-plus|csqtt-2.1.9|csqtt-2.5.0|csqtt-2.5.3-community|freeturn|mrtt) python3 "$SOURCE_DIR/scripts/build-protocols.py" "$protocol";;

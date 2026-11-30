@@ -913,7 +913,12 @@ def sync_subscription_bundles(rows_by_profile, refreshed_profiles):
                 if active_profiles.get(name) and row['enabled']!=allowed:
                     enabled_user(name,password,allowed);row['enabled']=allowed
                 if allowed and active_profiles.get(name):
-                    connections.append({'protocol':name,'title':spec(name)['name'],'link':row['link'],'wg_config':row.get('wg_config','')})
+                    connection = {'protocol':name,'title':spec(name)['name'],'link':row['link'],'wg_config':row.get('wg_config','')}
+                    if name in refreshed_profiles and (name.startswith('csqtt') or name == 'mrtt'):
+                        sessions = row.get('active_sessions', row.get('streams'))
+                        if type(sessions) is int and sessions >= 0:
+                            connection.update(active_sessions=sessions, observed_at=int(time.time()))
+                    connections.append(connection)
             except Exception as error: errors.append(sub_id+'/'+name+': '+str(error))
         raw_up,raw_down=up,down
         offsets=bundle.get('traffic_offsets',{})

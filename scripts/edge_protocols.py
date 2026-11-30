@@ -13,8 +13,12 @@ import sqlite3
 import subprocess
 import time
 
-TYPES = {'dnstt':'DNSTT','vaydns':'VayDNS','slipstream':'Slipstream','masterdns':'MasterDNS / StormDNS','cottendns':'CottenDNS','soar':'Soar','openflux':'OpenFlux'}
+TYPES = {'dnstt':'DNSTT','vaydns':'VayDNS','slipstream':'Slipstream','masterdns':'MasterDNS / StormDNS','cottendns':'CottenDNS','soar':'Soar','openflux':'OpenFlux','olcrtc':'olcRTC'}
 R = None
+
+
+def uses_dns(engine):
+    return engine not in ('openflux','olcrtc')
 
 
 def configure(runtime):
@@ -49,7 +53,9 @@ def sections(cfg):
     def f(key,label,kind='text',**kw):return dict(key=key,label=label,type=kind,value=cfg.get(key,''),**kw)
     fixed='Закреплено для изоляции пользователей и сохранения маршрутизации.'
     fields=[f('enabled','Включить','switch'),f('remark','Примечание'),f('engine','Оригинальный движок',readonly=True,help=fixed)]
-    if cfg['engine']!='openflux':
+    if cfg['engine']=='olcrtc':
+        fields += [f('host','Базовый HTTPS-адрес Jitsi',help='Укажите адрес установки Jitsi. Для каждого пользователя создаётся отдельная комната.'),f('olc_transport','Транспорт',kind='select',options=['datachannel','vp8channel','seichannel','videochannel'])]
+    elif uses_dns(cfg['engine']):
         fields += [f('zone','Базовая DNS-зона',readonly=True,help='Делегированная NS-зона. Пользователи получают отдельные поддомены.'),f('ns','Авторитетный NS',readonly=True),f('resolvers','DNS-резолверы',help='Через запятую. Пусто — DNS клиента.'),f('user_zone','Поддомен пользователя',readonly=True,help=fixed)]
         if cfg['engine'] in ('dnstt','vaydns'):fields += [f('mtu','Максимальный DNS-ответ','number',min=512,max=4096)]
         if cfg['engine']=='vaydns':fields += [f('record_type','Тип DNS-записи','select',options=['txt','null','cname','a','aaaa','mx','ns','srv','caa']),f('clientid_size','Размер ClientID','number',min=2,max=16),f('dnstt_compat','DNSTT wire compatibility','switch')]
@@ -64,7 +70,7 @@ def sections(cfg):
 def validate(data, old=None):
     engine=data.get('engine')
     if engine not in TYPES:raise ValueError('Неизвестный движок')
-    result=dict(engine=engine,remark=TYPES[engine],enabled=True,resolvers='1.1.1.1,8.8.8.8',mtu=1232,record_type='txt',clientid_size=2,dnstt_compat=False,encryption='5',server_options='{}',max_connections=256,idle_timeout=60,allow_ports='80,443',codec='batched',transport='direct',negotiate=True,port=56600,host='')
+    result=dict(engine=engine,remark=TYPES[engine],enabled=True,resolvers='1.1.1.1,8.8.8.8',mtu=1232,record_type='txt',clientid_size=2,dnstt_compat=False,encryption='5',server_options='{}',max_connections=256,idle_timeout=60,allow_ports='80,443',codec='batched',transport='direct',negotiate=True,port=56600,host='',olc_transport='datachannel')
     if old:result.update(old)
     editable={f['key'] for s in sections(result) for f in s['fields'] if not f.get('readonly')}
     if not old:editable|={'zone','ns','host','port'}
@@ -72,7 +78,17 @@ def validate(data, old=None):
         if key in data:result[key]=data[key]
     if not isinstance(result['enabled'],bool):raise ValueError('Некорректный статус')
     if not isinstance(result['remark'],str) or len(result['remark'])>128:raise ValueError('Слишком длинное примечание')
-    if engine!='openflux':
+    if engine=='olcrtc':
+        from urllib.parse import urlsplit
+        host=str(result['host'])
+        url=urlsplit(host)
+        if (url.scheme!='https' or not url.hostname or url.username is not None or url.password is not None
+                or url.port==0 or any(ch in '?#\\' or ch.isspace() or ord(ch)<32 for ch in host)):
+            raise ValueError('Нужен базовый HTTPS-адрес Jitsi')
+        result['host']=host.rstrip('/')
+        if result['olc_transport'] not in ('datachannel','vp8channel','seichannel','videochannel'):
+            raise ValueError('Некорректный транспорт olcRTC')
+    elif uses_dns(engine):
         for key in ('zone','ns'):
             value=str(result.get(key,'')).lower().strip().rstrip('.')
             if len(value)>220 or '.' not in value or any(not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?',label) for label in value.split('.')):raise ValueError('Нужны корректные DNS-зона и NS-имя')
@@ -106,7 +122,7 @@ def validate(data, old=None):
 def create(data):
     cfg=validate(data)
     if not (R['BIN']/cfg['engine']).is_file():raise ValueError('Ядро не найдено. Повторите установку панели.')
-    if cfg['engine']!='openflux' and R['run']('systemctl','is-active','wdtt-dns.service',check=False)!='active':
+    if uses_dns(cfg['engine']) and R['run']('systemctl','is-active','wdtt-dns.service',check=False)!='active':
         sockets=[]
         try:
             for kind in (socket.SOCK_DGRAM,socket.SOCK_STREAM):
@@ -119,7 +135,7 @@ def create(data):
     name='edge-'+cfg['engine']+'-'+secrets.token_hex(4)
     cfg['user_zone']=name.rsplit('-',1)[1]
     with R['locked']():
-        values=catalog(R['ROOT']);values[name]={'name':cfg['remark'],'engine':cfg['engine'],'port':53 if cfg['engine']!='openflux' else cfg['port'],'pool':0,'index':len(values)+100,'ifaces':[]}
+        values=catalog(R['ROOT']);values[name]={'name':cfg['remark'],'engine':cfg['engine'],'port':53 if uses_dns(cfg['engine']) else cfg['port'] if cfg['engine']=='openflux' else 0,'pool':0,'index':len(values)+100,'ifaces':[]}
         R['atomic'](R['ROOT']/name/'settings.json',cfg)
         R['atomic'](R['ROOT']/'catalog.json',values)
         s=R['state']();s['profiles'][name]=True;s.setdefault('disabled',{})[name]=False;R['save'](s)
@@ -128,7 +144,7 @@ def create(data):
 
 def update(name,data):
     previous=config(name);cfg=validate(dict(data,engine=previous['engine']),previous)
-    snapshot={file:file.read_text() for file in (R['ROOT']/name).rglob('*') if file.is_file() and file.name in ('settings.json','runtime.json','server.toml','encrypt_key.txt','soar.json')}
+    snapshot={file:file.read_text() for file in (R['ROOT']/name).rglob('*') if file.is_file() and file.name in ('settings.json','runtime.json','server.toml','encrypt_key.txt','soar.json','olcrtc.json')}
     try:
         with R['locked']():R['atomic'](R['ROOT']/name/'settings.json',cfg)
         for password,row in members(name).items():prepare(name,password,row,cfg);R['run']('systemctl','try-restart',service(name,password))
@@ -183,7 +199,8 @@ def create_user(name,data):
                 port+=1
             if port>=65535:raise ValueError('Исчерпаны TCP-порты OpenFlux')
             row['public_port']=port
-        else:row['dns_port']=allocate(s)
+        elif cfg['engine']=='olcrtc':row['room_id']=secrets.token_hex(16)
+        elif uses_dns(cfg['engine']):row['dns_port']=allocate(s)
         rows[password]=row;store_members(name,rows);R['save'](s)
     try:
         prepare(name,password,row,cfg)
@@ -257,6 +274,13 @@ def prepare(name,password,row,cfg):
             R['atomic'](d/'server.key',keys['private']);R['atomic'](d/'server.pub',keys['public'])
         R['atomic'](d/'soar.json',dict(zone=zone,listen=f'127.0.0.1:{row["dns_port"]}',key_file=str(d/'server.key'),socks=upstream,user=ident,password=password,allow_ports=cfg['allow_ports'].split(',')))
         args=[binary,'-config',d/'soar.json']
+    elif engine=='olcrtc':
+        if not (d/'secret').exists():R['atomic'](d/'secret',secrets.token_hex(32))
+        room=cfg['host']+'/rawline-'+row['room_id']
+        R['atomic'](d/'olcrtc.json',dict(mode='srv',auth=dict(provider='jitsi'),room=dict(id=room),crypto=dict(key_file='secret'),
+            net=dict(transport=cfg['olc_transport'],dns='1.1.1.1:53'),
+            socks=dict(proxy_addr='127.0.0.1',proxy_port=row['socks_port'],proxy_user=ident,proxy_pass=password)))
+        args=[binary,d/'olcrtc.json']
     else:
         if not (d/'secret').exists():R['atomic'](d/'secret',secrets.token_hex(32))
         args=[binary,'--role=exit','--mode=l4','--negotiate','--transport=direct','--direct-listen=0.0.0.0:'+str(row['public_port']),'--encryption-key-file='+str(d/'secret'),'--codec='+cfg['codec']]
@@ -271,6 +295,10 @@ def display_users(name):
         if engine=='openflux':
             value=dict(name=row['name'],negotiate=True,codec=cfg['codec'],secret=(d/'secret').read_text().strip(),context='http://#',transports=[dict(type='direct',dial=cfg['host']+':'+str(row['public_port']))])
             item['link']=json.loads(R['run'](R['BIN']/engine,'--make-link','-',input=json.dumps(value)))['link']
+        elif engine=='olcrtc':
+            from urllib.parse import quote
+            room=cfg['host']+'/rawline-'+row['room_id']
+            item['link']='olcrtc://jitsi?'+cfg['olc_transport']+'@'+quote(room,safe='')+'#'+(d/'secret').read_text().strip()+'$'+quote(row['name'],safe='')
         else:
             transport=dict(type=engine,domain=runtime['zone'])
             if engine in ('dnstt','vaydns','soar'):transport['pubkey']=(d/'server.pub').read_text().strip()
@@ -290,14 +318,17 @@ def profile_rows():
     for name,p in catalog(R['ROOT']).items():
         cfg=config(name);users=members(name);present=s['profiles'].get(name,False);enabled=not s.get('disabled',{}).get(name,False)
         fields=sections(cfg)
-        rows.append(dict(p,id=name,tag='vpn-'+name,name=cfg['remark'],present=present,enabled=enabled,display_id=1+sum(not is_edge(n) for n in R['PROFILES'])+len(rows),ports=published_ports(name),subnet='—',subnets=['—' if cfg['engine']=='openflux' else cfg['zone']],users=sum(r['enabled'] for r in users.values()),traffic_bytes=sum(r['up_bytes']+r['down_bytes'] for r in users.values()),protocol_labels=[TYPES[cfg['engine']],'TCP' if cfg['engine']=='openflux' else 'DNS'],active=enabled and all(R['run']('systemctl','is-active',service(name,pwd),check=False)=='active' for pwd,r in users.items() if r['enabled']),settings_sections=fields,multiple=True,engine=cfg['engine']))
-        if cfg['engine']!='openflux' and R['run']('systemctl','is-active','wdtt-dns.service',check=False)!='active':rows[-1]['active']=False
+        transport_label = 'WebRTC' if cfg['engine']=='olcrtc' else 'DNS' if uses_dns(cfg['engine']) else 'TCP'
+        rows.append(dict(p,id=name,tag='vpn-'+name,name=cfg['remark'],present=present,enabled=enabled,display_id=1+sum(not is_edge(n) for n in R['PROFILES'])+len(rows),ports=published_ports(name),subnet='—',subnets=[cfg['zone'] if uses_dns(cfg['engine']) else '—'],users=sum(r['enabled'] for r in users.values()),traffic_bytes=sum(r['up_bytes']+r['down_bytes'] for r in users.values()),protocol_labels=[TYPES[cfg['engine']],transport_label],active=enabled and all(R['run']('systemctl','is-active',service(name,pwd),check=False)=='active' for pwd,r in users.items() if r['enabled']),settings_sections=fields,multiple=True,engine=cfg['engine']))
+        if uses_dns(cfg['engine']) and R['run']('systemctl','is-active','wdtt-dns.service',check=False)!='active':rows[-1]['active']=False
     for engine,title in TYPES.items():rows.append(dict(id=engine,name=title,present=False,multiple=True,template=True,installed=(R['BIN']/engine).is_file(),engine=engine))
     return rows
 
 
 def published_ports(name):
-    return [53] if config(name)['engine']!='openflux' else [r['public_port'] for r in members(name).values() if r['enabled']]
+    engine=config(name)['engine']
+    if engine=='olcrtc':return []
+    return [53] if uses_dns(engine) else [r['public_port'] for r in members(name).values() if r['enabled']]
 
 
 def routing(rows_by_profile):
@@ -306,7 +337,7 @@ def routing(rows_by_profile):
     for name,rows in rows_by_profile.items():
         if not is_edge(name):continue
         cfg=config(name)
-        if cfg['engine']!='openflux':zones[cfg['zone']]=cfg['ns']
+        if uses_dns(cfg['engine']):zones[cfg['zone']]=cfg['ns']
         for row in rows:
             if not row['enabled'] or s.get('disabled',{}).get(name):continue
             tag='vpn-'+name+'-user-'+R['user_id'](name,row['password']);row['tag']=tag
@@ -316,11 +347,12 @@ def routing(rows_by_profile):
                 ingress.append(('we'+str(row['net_index'])+'h',str(address),row['socks_port']))
             else:
                 ident=R['user_id'](name,row['password'])
-                generated.append(dict(tag=tag,listen='127.0.0.1',port=row['socks_port'],protocol='socks',settings=dict(auth='password',accounts=[dict(user=ident,**{'pass':row['password']})],udp=False),sniffing=dict(enabled=True,destOverride=['http','tls'],routeOnly=True)))
-                runtime=json.loads((member_dir(name,row['password'])/'runtime.json').read_text())
-                routes.append(dict(domain=runtime['zone'],target='127.0.0.1:'+str(row['dns_port'])))
+                generated.append(dict(tag=tag,listen='127.0.0.1',port=row['socks_port'],protocol='socks',settings=dict(auth='password',accounts=[dict(user=ident,**{'pass':row['password']})],udp=cfg['engine']=='olcrtc'),sniffing=dict(enabled=True,destOverride=['http','tls'],routeOnly=True)))
+                if uses_dns(cfg['engine']):
+                    runtime=json.loads((member_dir(name,row['password'])/'runtime.json').read_text())
+                    routes.append(dict(domain=runtime['zone'],target='127.0.0.1:'+str(row['dns_port'])))
     for name in catalog(R['ROOT']):
-        if s['profiles'].get(name) and config(name)['engine']!='openflux':
+        if s['profiles'].get(name) and uses_dns(config(name)['engine']):
             cfg=config(name);zones[cfg['zone']]=cfg['ns']
     R['atomic'](R['ROOT'].parent/'dns-router.json',dict(zones=[dict(domain=z,ns=ns) for z,ns in zones.items()],routes=routes))
     if zones and R['run']('systemctl','is-active','wdtt-dns.service',check=False)!='active':R['run']('systemctl','enable','--now','wdtt-dns.service')

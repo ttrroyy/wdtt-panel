@@ -2,15 +2,31 @@ package panel
 
 import (
 	"encoding/json"
-	"github.com/ildarmaga/wdtt/pkg/paneldb"
 	"os"
+	"time"
+
+	"github.com/ildarmaga/wdtt/pkg/paneldb"
 )
 
 type protocolSubscriptionConnection struct {
-	Protocol string `json:"protocol"`
-	Title    string `json:"title"`
-	Link     string `json:"link"`
-	WGConfig string `json:"wg_config"`
+	Protocol       string `json:"protocol"`
+	Title          string `json:"title"`
+	Link           string `json:"link"`
+	WGConfig       string `json:"wg_config"`
+	ActiveSessions *int   `json:"active_sessions,omitempty"`
+	ObservedAt     int64  `json:"observed_at,omitempty"`
+}
+
+func (value protocolSubscription) liveSessions(now time.Time) (int, bool) {
+	count, available := 0, false
+	for _, connection := range value.Connections {
+		age := now.Unix() - connection.ObservedAt
+		if connection.ActiveSessions != nil && *connection.ActiveSessions >= 0 && age >= 0 && age < 60 {
+			count += *connection.ActiveSessions
+			available = true
+		}
+	}
+	return count, available
 }
 
 type protocolSubscription struct {
@@ -21,13 +37,17 @@ type protocolSubscription struct {
 	RemoteDownOffset int64                            `json:"remote_down_offset"`
 }
 
-func loadProtocolSubscription(id string) (protocolSubscription, bool) {
+func readLocalProtocolSubscriptions() map[string]protocolSubscription {
 	var all map[string]protocolSubscription
 	data, err := os.ReadFile("/etc/wdtt/protocol-subscriptions.json")
-	if err == nil {
-		_ = json.Unmarshal(data, &all)
+	if err != nil || json.Unmarshal(data, &all) != nil {
+		return nil
 	}
-	value, ok := all[id]
+	return all
+}
+
+func loadProtocolSubscription(id string) (protocolSubscription, bool) {
+	value, ok := readLocalProtocolSubscriptions()[id]
 	var remoteUp, remoteDown int64
 	var snapshots map[string]struct {
 		Subscriptions map[string]protocolSubscription `json:"subscriptions"`
@@ -40,7 +60,7 @@ func loadProtocolSubscription(id string) (protocolSubscription, bool) {
 			} `json:"rows"`
 		} `json:"users"`
 	}
-	if data, err = os.ReadFile(fleetDirectory + "/snapshots.json"); err == nil && json.Unmarshal(data, &snapshots) == nil {
+	if data, err := os.ReadFile(fleetDirectory + "/snapshots.json"); err == nil && json.Unmarshal(data, &snapshots) == nil {
 		state, _ := readFleet()
 		names := map[string]string{}
 		for _, n := range state.Nodes {

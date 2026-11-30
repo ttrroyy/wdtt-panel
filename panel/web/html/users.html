@@ -60,6 +60,7 @@
                         <a-tag :color="row.active ? 'green' : 'red'">[[ row.active ? 'активен' : 'выкл' ]]</a-tag>
                         <a-tag v-if="row.online" color="green">{{ i18n "online" }}</a-tag>
                         <a-tag v-else>{{ i18n "offline" }}</a-tag>
+                        <span v-if="row.protocol_sessions != null" class="text-muted" title="Активные сессии">[[ row.protocol_sessions ]]</span>
                       </div>
                     </div>
                     <div class="user-mobile-grid">
@@ -106,9 +107,10 @@
                   <span slot="active" slot-scope="active">
                     <a-tag :color="active ? 'green' : 'red'">[[ active ? 'активен' : 'выкл' ]]</a-tag>
                   </span>
-                  <span slot="online" slot-scope="online">
+                  <span slot="online" slot-scope="online, row">
                     <a-tag v-if="online" color="green">{{ i18n "online" }}</a-tag>
                     <a-tag v-else>{{ i18n "offline" }}</a-tag>
+                    <span v-if="row.protocol_sessions != null" class="text-muted" title="Активные сессии">[[ row.protocol_sessions ]]</span>
                   </span>
                   <span slot="traffic" slot-scope="_, row">
                     <a-tag :color="trafficColor(row)" style="margin:0">[[ row.traffic_used_fmt || '0 B' ]]</a-tag>

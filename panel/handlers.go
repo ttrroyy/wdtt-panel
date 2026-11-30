@@ -7,10 +7,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"reflect"
 	"strconv"
-	"os"
 	"strings"
+	"time"
 
 	"github.com/ildarmaga/wdtt/pkg/paneldb"
 	"github.com/ildarmaga/wdtt/pkg/vkhash"
@@ -112,12 +113,20 @@ func (a *App) serverIP() string {
 	return strings.Fields(out)[0]
 }
 
-func (a *App) enrichUserSub(u map[string]interface{}, entry *PasswordEntry) {
+func (a *App) enrichUserSub(u map[string]interface{}, entry *PasswordEntry, bundles map[string]protocolSubscription) {
 	if u == nil || entry == nil {
 		return
 	}
 	u["sub_id"] = entry.SubID
 	u["sub_url"] = a.buildSubURL(entry.SubID)
+	if bundle, ok := bundles[entry.SubID]; ok {
+		if sessions, observed := bundle.liveSessions(time.Now()); observed {
+			u["protocol_sessions"] = sessions
+			if sessions > 0 && !entry.IsDeactivated && !isPasswordExpired(entry) {
+				u["online"] = true
+			}
+		}
+	}
 }
 
 func (a *App) handleUsersList(w http.ResponseWriter, r *http.Request) {
@@ -131,13 +140,14 @@ func (a *App) handleUsersList(w http.ResponseWriter, r *http.Request) {
 	inbound, _ := loadWdttInbound()
 	linkHost := a.resolveLinkHost(inbound)
 	stats := loadServerStats()
+	bundles := readLocalProtocolSubscriptions()
 	mainSub := ""
 	if mainEntry, ok := db.Passwords[db.MainPassword]; ok && mainEntry != nil {
 		mainSub = a.buildSubURL(mainEntry.SubID)
 	}
 	users := []map[string]interface{}{mainUserRow(db, stats, inbound, linkHost, a.cfg.SubTitle, mainSub)}
 	if mainEntry, ok := db.Passwords[db.MainPassword]; ok {
-		a.enrichUserSub(users[0], mainEntry)
+		a.enrichUserSub(users[0], mainEntry, bundles)
 	}
 	for pass, entry := range db.Passwords {
 		if pass == db.MainPassword {
@@ -177,7 +187,7 @@ func (a *App) handleUsersList(w http.ResponseWriter, r *http.Request) {
 			"link":             buildWdttLink(linkHost, pass, a.cfg.SubTitle, entry.VkHash, entry, inbound, a.buildSubURL(entry.SubID)),
 			"vk_hash":          entry.VkHash,
 		}
-		a.enrichUserSub(u, entry)
+		a.enrichUserSub(u, entry, bundles)
 		users = append(users, u)
 	}
 	for _, u := range users {

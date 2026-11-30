@@ -5,6 +5,7 @@ from pathlib import Path
 import socket
 import tempfile
 import unittest
+from urllib.parse import unquote
 from unittest.mock import patch
 
 import protocols as p
@@ -18,6 +19,31 @@ def load_installer():
 
 class EdgeTests(unittest.TestCase):
     def setUp(self):e.configure(vars(p))
+    def test_olcrtc_rooms_keys_and_socks_are_per_user(self):
+        with tempfile.TemporaryDirectory() as folder,patch.object(p,'ROOT',Path(folder)/'protocols'),patch.object(p,'BIN',Path(folder)/'bin'),patch.object(p,'run',return_value='active'):
+            p.BIN.mkdir();(p.BIN/'olcrtc').touch()
+            name=e.create(dict(engine='olcrtc',host='https://meet.example.org/jitsi/'))['id']
+            first=e.create_user(name,{'name':'One'})
+            second=e.create_user(name,{'name':'Two'})
+            rows=e.display_users(name)
+            self.assertEqual(e.published_ports(name),[])
+            self.assertNotEqual(first['room_id'],second['room_id'])
+            for row in rows:
+                config=e.member_dir(name,row['password'])/'olcrtc.json'
+                server=json.loads(config.read_text())
+                self.assertEqual(server['mode'],'srv')
+                self.assertEqual(server['auth']['provider'],'jitsi')
+                self.assertTrue(server['room']['id'].startswith('https://meet.example.org/jitsi/rawline-'))
+                self.assertNotIn(row['password'],server['room']['id'])
+                self.assertIn(server['room']['id'],unquote(row['link']))
+                self.assertIn((config.parent/'secret').read_text().strip(),row['link'])
+                self.assertEqual(server['socks']['proxy_port'],row['socks_port'])
+            generated,ingress=e.routing({name:rows})
+            self.assertFalse(ingress)
+            self.assertEqual([r['listen'] for r in generated],['127.0.0.1']*2)
+            self.assertTrue(all(r['settings']['udp'] for r in generated))
+            self.assertEqual(json.loads((p.ROOT.parent/'dns-router.json').read_text())['routes'],[])
+
     def test_original_keys_links_isolated_users_and_routing(self):
         with tempfile.TemporaryDirectory() as folder,patch.object(p,'ROOT',Path(folder)/'protocols'),patch.object(p,'BIN',Path(folder)/'bin'),patch.object(p,'run',return_value='active'):
             p.BIN.mkdir();(p.BIN/'masterdns').touch()
