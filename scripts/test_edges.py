@@ -5,7 +5,6 @@ from pathlib import Path
 import socket
 import tempfile
 import unittest
-from urllib.parse import unquote
 from unittest.mock import patch
 
 import protocols as p
@@ -35,7 +34,7 @@ class EdgeTests(unittest.TestCase):
                 self.assertEqual(server['auth']['provider'],'jitsi')
                 self.assertTrue(server['room']['id'].startswith('https://meet.example.org/jitsi/rawline-'))
                 self.assertNotIn(row['password'],server['room']['id'])
-                self.assertIn(server['room']['id'],unquote(row['link']))
+                self.assertTrue(row['link'].startswith('olcrtc://jitsi?datachannel@'+server['room']['id']+'#'))
                 self.assertIn((config.parent/'secret').read_text().strip(),row['link'])
                 self.assertEqual(server['socks']['proxy_port'],row['socks_port'])
             generated,ingress=e.routing({name:rows})

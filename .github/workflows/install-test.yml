@@ -36,7 +36,7 @@ jobs:
       - name: Install as the client does
         run: |
           protocols=wdtt,qwdtt
-          if [ "${{ matrix.os }}/${{ matrix.role }}" = "ubuntu-24.04/combined" ]; then protocols+=,mrtt; fi
+          if [ "${{ matrix.os }}/${{ matrix.role }}" = "ubuntu-24.04/combined" ]; then protocols+=,mrtt,olcrtc; fi
           sudo env WDTT_PROTOCOLS="$protocols" WDTT_FRONTEND=local WDTT_DNS_ZONE='' WDTT_DNS_NS='' bash "$GITHUB_WORKSPACE/install.sh" ${{ matrix.role }} 2>&1 | tee install.log
           test "${PIPESTATUS[0]}" = 0
       - name: Test an isolated MRTT server and its subscription link
@@ -61,6 +61,44 @@ jobs:
               assert all(address.startswith('10.75.67.') for address in client['ips']) and client['ips']
           finally:
               panel.mutate_user('mrtt', {'password':created['password']}, delete=True)
+          PY
+      - name: Test the olcRTC core and generated user service
+        if: matrix.os == 'ubuntu-24.04' && matrix.role == 'combined'
+        run: |
+          sudo python3 - <<'PY'
+          import json
+          import subprocess
+          import sys
+          import time
+          sys.path.insert(0, '/usr/local/lib/wdtt')
+          import protocols as panel
+          import edge_protocols as edge
+
+          base = 'https://127.0.0.1:9'
+          name = edge.create({'engine': 'olcrtc', 'host': base})['id']
+          user = panel.create_user(name, {'name': 'CI olcRTC'})
+          password = user['password']
+          unit = edge.service(name, password)
+          try:
+              row, = panel.display_users(name)
+              directory = edge.member_dir(name, password)
+              config = json.loads((directory / 'olcrtc.json').read_text())
+              room = config['room']['id']
+              assert room == base + '/rawline-' + user['room_id']
+              assert row['link'].startswith('olcrtc://jitsi?datachannel@' + room + '#')
+              assert row['socks_port'] == config['socks']['proxy_port']
+              # The room is deliberately unreachable. Reaching the join
+              # confirms the stock core accepted the generated config and key.
+              for attempt in range(20):
+                  log = subprocess.check_output(['journalctl', '-u', unit, '-o', 'cat', '--no-pager'], text=True)
+                  if 'jitsi: joining MUC ' in log:
+                      break
+                  time.sleep(1)
+              else:
+                  raise AssertionError('The installed olcRTC core did not attempt to join')
+          finally:
+              panel.mutate_user(name, {'password': password}, delete=True)
+          assert subprocess.call(['systemctl', 'is-active', '--quiet', unit]) != 0
           PY
       - name: Status
         if: always()

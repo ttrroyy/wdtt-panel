@@ -298,7 +298,7 @@ def display_users(name):
         elif engine=='olcrtc':
             from urllib.parse import quote
             room=cfg['host']+'/rawline-'+row['room_id']
-            item['link']='olcrtc://jitsi?'+cfg['olc_transport']+'@'+quote(room,safe='')+'#'+(d/'secret').read_text().strip()+'$'+quote(row['name'],safe='')
+            item['link']='olcrtc://jitsi?'+cfg['olc_transport']+'@'+room+'#'+(d/'secret').read_text().strip()+'$'+quote(row['name'],safe='')
         else:
             transport=dict(type=engine,domain=runtime['zone'])
             if engine in ('dnstt','vaydns','soar'):transport['pubkey']=(d/'server.pub').read_text().strip()
