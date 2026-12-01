@@ -24,10 +24,10 @@ func TestUsersTransferKeepsExistingUsersAndRollsBackOnLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	const main = "fixture-main"
-	if err := paneldb.SetMainPassword(panelDB, main); err != nil {
-		t.Fatal(err)
-	}
-	if err := paneldb.UpsertUser(panelDB, main, main, &paneldb.User{}); err != nil {
+	store := paneldb.NewStore()
+	store.MainPassword = main
+	store.Users[main] = &paneldb.User{}
+	if err := paneldb.SaveStore(panelDB, store, paneldb.SaveOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	invalidatePasswordsCache()
@@ -62,6 +62,6 @@ func TestUsersTransferKeepsExistingUsersAndRollsBackOnLimit(t *testing.T) {
 	}
 	if file.Version != 1 || len(file.Users) != 1 || file.Users[0].Password != "fixture-transfer" ||
 		file.Users[0].Settings.TotalBytes != 1234 || strings.Join(file.Users[0].Inbounds, ",") != "mrtt,qwdtt" {
-		t.Fatal("export lost the user settings or protocol assignments")
+		t.Fatalf("export lost the fixture settings or protocol assignments: %+v", file)
 	}
 }

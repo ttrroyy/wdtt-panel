@@ -58,7 +58,7 @@
                   </div>
                   <div class="users-toolbar-search">
                     <a-input v-model="usersSearch" allow-clear autocomplete="off" aria-label="Поиск пользователей"
-                      placeholder="Клиент, пароль, VK_HASH, комната, устройство">
+                      title="Клиент, пароль, VK_HASH, комната, устройство" placeholder="Поиск пользователей">
                       <a-icon slot="prefix" type="search"></a-icon>
                     </a-input>
                     <a-dropdown :trigger="['click']" placement="bottomRight" :overlay-class-name="themeSwitcher.currentTheme">
@@ -301,7 +301,7 @@
           if (!query) return true;
           return ObjectUtil.deepSearch([
             row.password, row.password_key, row.comment, row.vk_hash, row.wb_room,
-            row.device_id, row.device_ids, row.sub_id,
+            row.device_id, row.device_ids, row.sub_id, row.link,
             ...(row.connections || []).map(connection => connection.link),
           ], query);
         });
