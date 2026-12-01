@@ -1,14 +1,16 @@
 package panel
 
 import (
+	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 
 	"github.com/ildarmaga/wdtt/pkg/paneldb"
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
 )
 
 var panelDBPath = "/etc/wdtt/panel.db"
@@ -200,10 +202,17 @@ func savePanelConfigToDB(cfg *PanelConfig) error {
 }
 
 func exportPanelDB(w io.Writer) error {
-	if _, err := os.Stat(panelDBPath); err != nil {
+	folder, err := os.MkdirTemp(filepath.Dir(panelDBPath), ".export-")
+	if err != nil {
 		return err
 	}
-	f, err := os.Open(panelDBPath)
+	defer os.RemoveAll(folder)
+	snapshot := filepath.Join(folder, "panel.db")
+	// Copy through SQLite so committed changes in the WAL appear in the export.
+	if _, err := panelDB.Exec("VACUUM INTO ?", snapshot); err != nil {
+		return err
+	}
+	f, err := os.Open(snapshot)
 	if err != nil {
 		return err
 	}
@@ -216,50 +225,79 @@ func importPanelDBFromReader(r io.Reader) error {
 	if panelDB == nil {
 		return fmt.Errorf("database not initialized")
 	}
-	tmpPath := panelDBPath + ".import"
-	out, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+	folder, err := os.MkdirTemp(filepath.Dir(panelDBPath), ".import-")
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(out, r); err != nil {
-		out.Close()
-		os.Remove(tmpPath)
+	defer os.RemoveAll(folder)
+	tmpPath := filepath.Join(folder, "panel.db")
+	out, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
 		return err
 	}
-	if err := out.Close(); err != nil {
-		os.Remove(tmpPath)
+	_, copyErr := io.Copy(out, r)
+	if err := errors.Join(copyErr, out.Close()); err != nil {
 		return err
 	}
 	testDB, err := sql.Open("sqlite", tmpPath+"?_pragma=busy_timeout(5000)")
 	if err != nil {
-		os.Remove(tmpPath)
 		return err
 	}
-	if err := testDB.Ping(); err != nil {
-		testDB.Close()
-		os.Remove(tmpPath)
+	defer testDB.Close()
+	var check string
+	if err := testDB.QueryRow("PRAGMA quick_check").Scan(&check); err != nil {
 		return fmt.Errorf("invalid sqlite database: %w", err)
+	}
+	if check != "ok" {
+		return fmt.Errorf("файл резервной копии повреждён")
 	}
 	var ver int
 	if err := testDB.QueryRow(`SELECT version FROM schema_version LIMIT 1`).Scan(&ver); err != nil {
-		testDB.Close()
-		os.Remove(tmpPath)
 		return fmt.Errorf("unsupported database schema: %w", err)
 	}
-	testDB.Close()
-
-	if _, err := os.Stat(panelDBPath); err == nil {
-		backup := panelDBPath + ".bak"
-		_ = os.Remove(backup)
-		if err := os.Rename(panelDBPath, backup); err != nil {
-			os.Remove(tmpPath)
+	if ver != dbSchemaVersion {
+		return fmt.Errorf("резервная копия использует схему %d, панель ожидает %d", ver, dbSchemaVersion)
+	}
+	for _, query := range []string{
+		"SELECT key, value FROM settings LIMIT 0",
+		"SELECT password, sub_id FROM wdtt_users LIMIT 0",
+		"SELECT id, main_password FROM wdtt_global LIMIT 0",
+	} {
+		rows, err := testDB.Query(query)
+		if err != nil {
+			return fmt.Errorf("неполная резервная копия: %w", err)
+		}
+		if err := rows.Close(); err != nil {
 			return err
 		}
 	}
-	if err := os.Rename(tmpPath, panelDBPath); err != nil {
+	conn, err := panelDB.Conn(context.Background())
+	if err != nil {
 		return err
 	}
-	panelDB.Close()
-	panelDB = nil
-	return initPanelDB()
+	defer conn.Close()
+	snapshot := filepath.Join(folder, "previous.db")
+	if _, err := conn.ExecContext(context.Background(), "VACUUM INTO ?", snapshot); err != nil {
+		return fmt.Errorf("резервная копия перед восстановлением: %w", err)
+	}
+	if err := os.Chmod(snapshot, 0600); err != nil {
+		return err
+	}
+	if err := os.Rename(snapshot, panelDBPath+".bak"); err != nil {
+		return err
+	}
+	return conn.Raw(func(driver any) error {
+		restorer, ok := driver.(interface {
+			NewRestore(string) (*sqlite.Backup, error)
+		})
+		if !ok {
+			return fmt.Errorf("SQLite driver does not support restore")
+		}
+		restore, err := restorer.NewRestore(tmpPath)
+		if err != nil {
+			return err
+		}
+		_, err = restore.Step(-1)
+		return errors.Join(err, restore.Finish())
+	})
 }

@@ -203,14 +203,21 @@ func (a *App) handleXrayLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleImportDB(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	if !panelDBEnabled() {
 		jsonMsg(w, "SQLite не инициализирован", false)
 		return
 	}
-	if err := r.ParseMultipartForm(32 << 20); err != nil {
+	r.Body = http.MaxBytesReader(w, r.Body, 128<<20)
+	if err := r.ParseMultipartForm(4 << 20); err != nil {
 		jsonMsg(w, err.Error(), false)
 		return
 	}
+	defer r.MultipartForm.RemoveAll()
 	file, _, err := r.FormFile("file")
 	if err != nil {
 		jsonMsg(w, "файл не передан", false)
@@ -220,12 +227,6 @@ func (a *App) handleImportDB(w http.ResponseWriter, r *http.Request) {
 	if err := importPanelDBFromReader(file); err != nil {
 		jsonMsg(w, err.Error(), false)
 		return
-	}
-	if cfg, err := loadPanelConfig(); err != nil {
-		jsonMsg(w, err.Error(), false)
-		return
-	} else {
-		a.cfg = cfg
 	}
 	jsonOK(w, map[string]interface{}{
 		"message": "База импортирована. Перезапустите панель для полного применения.",
@@ -250,6 +251,7 @@ func (a *App) handleGetDb(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Disposition", `attachment; filename="panel.db"`)
 	if err := exportPanelDB(w); err != nil {
 		log.Printf("export db: %v", err)

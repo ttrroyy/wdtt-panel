@@ -259,6 +259,11 @@
                       <a-icon type="control"></a-icon>
                       <span v-if="!isMobile">{{ i18n "pages.index.config" }}</span>
                     </a-space>
+                    <a-space direction="horizontal" @click="openBackup" class="jc-center cursor-pointer"
+                      title='{{ i18n "pages.index.backup" }}'>
+                      <a-icon type="database"></a-icon>
+                      <span v-if="!isMobile">{{ i18n "pages.index.backup" }}</span>
+                    </a-space>
                     <a-space direction="horizontal" @click="openSelectPanelVersion" class="jc-center cursor-pointer">
                       <a-icon type="cloud-download"></a-icon>
                       <span v-if="!isMobile">{{ i18n "menu.panelUpdate" }}</span>
@@ -1647,7 +1652,7 @@
           const dbFile = event.target.files[0];
           if (dbFile) {
             const formData = new FormData();
-            formData.append('db', dbFile);
+            formData.append('file', dbFile);
             backupModal.hide();
             this.loading(true);
             const uploadMsg = await HttpUtil.post('/panel/api/server/importDB', formData, {
