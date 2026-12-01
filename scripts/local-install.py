@@ -13,7 +13,7 @@ BASE=Path('/etc/wdtt')
 SELECTION=Path(os.environ.get('WDTT_SELECTION_DIR') or BASE)
 LEGACY=['wdtt','qwdtt','wdtt-plus','csqtt-2.1.9','csqtt-2.5.0','freeturn','csqtt-2.5.3-community']
 EXTRA=['dnstt','vaydns','slipstream','masterdns','cottendns','soar','openflux']
-PROTOCOLS=LEGACY+EXTRA+['mrtt']
+PROTOCOLS=LEGACY+EXTRA+['mrtt','olcrtc']
 
 
 def free_port(start=2860):
@@ -99,7 +99,7 @@ def configure():
     for engine in selected['protocols']:
         if engine in LEGACY or engine=='mrtt':
             if not runtime['state']()['profiles'].get(engine):runtime['profile_create'](engine,os.environ['WDTT_PUBLIC_IP']);created.append(engine)
-        elif engine=='openflux' or selected['dns_zone']:
+        elif engine=='openflux' or (engine in EXTRA and selected['dns_zone']):
             found=any(p['engine']==engine for n,p in runtime['edge'].catalog(runtime['ROOT']).items() if runtime['state']()['profiles'].get(n))
             if not found:
                 row=runtime['edge'].create(dict(engine=engine,zone=selected['dns_zone'],ns=selected['dns_ns'],host=os.environ['WDTT_PUBLIC_IP']))

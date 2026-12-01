@@ -269,7 +269,7 @@ else
     systemctl restart wdtt wdtt-xray wdtt-protocol-watch
 fi
 for protocol in "${SELECTED[@]}"; do
-    case "$protocol" in wdtt|dnstt|vaydns|slipstream|masterdns|cottendns|soar|openflux) continue;; esac
+    case "$protocol" in wdtt|dnstt|vaydns|slipstream|masterdns|cottendns|soar|openflux|olcrtc) continue;; esac
     if systemctl is-enabled --quiet "wdtt-protocol@$protocol"; then systemctl restart "wdtt-protocol@$protocol"; fi
 done
 if python3 -c 'import json,sys; s=json.load(open("/etc/wdtt/install-selection.json")); sys.exit(not bool(s["dns_zone"]))'; then
