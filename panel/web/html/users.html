@@ -44,12 +44,38 @@
                     </a-popover>
                   </a-button-group>
                 </template>
-                <a-button type="primary" icon="plus" @click="openAddModal" :block="isMobile" style="margin-bottom:12px">
-                  Добавить пользователя
-                </a-button>
+                <div class="users-toolbar">
+                  <div class="users-toolbar-actions">
+                    <a-button type="primary" icon="plus" @click="openAddModal">Добавить пользователя</a-button>
+                    <a-dropdown :trigger="['click']" :overlay-class-name="themeSwitcher.currentTheme">
+                      <a-button>Общие действия <a-icon type="down"></a-icon></a-button>
+                      <a-menu slot="overlay">
+                        <a-menu-item key="export" @click="exportUsers"><a-icon type="export"></a-icon> Экспорт пользователей</a-menu-item>
+                        <a-menu-item key="import" :disabled="importing" @click="$refs.usersFile.click()"><a-icon type="import"></a-icon> Импорт пользователей</a-menu-item>
+                      </a-menu>
+                    </a-dropdown>
+                    <input type="file" ref="usersFile" accept=".json,application/json" hidden @change="importUsers">
+                  </div>
+                  <div class="users-toolbar-search">
+                    <a-input v-model="usersSearch" allow-clear autocomplete="off" aria-label="Поиск пользователей"
+                      placeholder="Клиент, пароль, VK_HASH, комната, устройство">
+                      <a-icon slot="prefix" type="search"></a-icon>
+                    </a-input>
+                    <a-dropdown :trigger="['click']" placement="bottomRight" :overlay-class-name="themeSwitcher.currentTheme">
+                      <a-button :type="usersFilter === 'all' ? 'default' : 'primary'">Фильтры <a-icon type="down"></a-icon></a-button>
+                      <a-menu slot="overlay" selectable :selected-keys="[usersFilter]" @click="({ key }) => usersFilter = key">
+                        <a-menu-item key="all">Все пользователи</a-menu-item>
+                        <a-menu-item key="online">В сети</a-menu-item>
+                        <a-menu-item key="offline">Не в сети</a-menu-item>
+                        <a-menu-item key="active">Активные</a-menu-item>
+                        <a-menu-item key="inactive">Неактивные</a-menu-item>
+                      </a-menu>
+                    </a-dropdown>
+                  </div>
+                </div>
                 <div v-if="isMobile" class="user-mobile-list">
-                  <div v-if="!users.length" class="text-muted">Нет пользователей</div>
-                  <div v-for="row in users" :key="rowKey(row)" class="user-mobile-card">
+                  <div v-if="!filteredUsers.length" class="text-muted">[[ users.length ? 'Пользователи не найдены' : 'Нет пользователей' ]]</div>
+                  <div v-for="row in filteredUsers" :key="rowKey(row)" class="user-mobile-card">
                     <div class="user-mobile-head">
                       <div>
                         <a-tag v-if="row.is_main" color="gold" style="margin-bottom:4px">главный</a-tag>
@@ -84,7 +110,7 @@
                     </div>
                   </div>
                 </div>
-                <a-table v-else :columns="userCols" :data-source="users" :pagination="false" :row-key="rowKey" size="middle">
+                <a-table v-else :columns="userCols" :data-source="filteredUsers" :locale="{ emptyText: users.length ? 'Пользователи не найдены' : 'Нет пользователей' }" :pagination="false" :row-key="rowKey" size="middle">
                   <span slot="password" slot-scope="text, row">
                     <a-tag v-if="row.is_main" color="gold" style="margin-right:6px">главный</a-tag>
                     <code>[[ text ]]</code>
@@ -156,6 +182,18 @@
     }
     .users-page .ant-card-body { padding: 12px; }
     .users-page .ant-card-head-title { white-space: normal; overflow: visible; }
+  }
+  .users-toolbar, .users-toolbar-actions, .users-toolbar-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .users-toolbar { flex-wrap: wrap; justify-content: space-between; margin-bottom: 12px; }
+  .users-toolbar-actions { flex-wrap: wrap; }
+  .users-toolbar-search { flex: 0 1 440px; min-width: 0; margin-inline-start: auto; }
+  .users-toolbar-search .ant-input-affix-wrapper { flex: 1 1 0; min-width: 0; }
+  @media (max-width: 768px) {
+    .users-toolbar-search { flex-basis: 100%; }
   }
   .user-mobile-list { display: flex; flex-direction: column; gap: 10px; }
   .user-mobile-card {
@@ -231,6 +269,9 @@
       loadingStates: { fetched: false, spinning: false },
       showAlert: false,
       users: [],
+      usersSearch: "",
+      usersFilter: "all",
+      importing: false,
       serverIp: '',
       inbound: { dtls_port: 56000, wg_port: 56001, client_port: 9000 },
       isRefreshEnabled: localStorage.getItem("isRefreshEnabled") === "true",
@@ -248,6 +289,23 @@
         { title: 'Трафик', scopedSlots: { customRender: 'traffic' } },
         { title: '', scopedSlots: { customRender: 'action' }, width: 165 },
       ],
+    },
+    computed: {
+      filteredUsers() {
+        const query = this.usersSearch.trim().toLowerCase();
+        return this.users.filter(row => {
+          if (this.usersFilter === 'online' && !row.online) return false;
+          if (this.usersFilter === 'offline' && row.online) return false;
+          if (this.usersFilter === 'active' && !row.active) return false;
+          if (this.usersFilter === 'inactive' && row.active) return false;
+          if (!query) return true;
+          return ObjectUtil.deepSearch([
+            row.password, row.password_key, row.comment, row.vk_hash, row.wb_room,
+            row.device_id, row.device_ids, row.sub_id,
+            ...(row.connections || []).map(connection => connection.link),
+          ], query);
+        });
+      },
     },
     async mounted() {
       if (window.location.protocol !== "https:") {
@@ -279,6 +337,33 @@
       }
     },
     methods: {
+      exportUsers() {
+        if (!confirm('Файл содержит пароли пользователей. Скачать его?')) return;
+        window.location.assign(basePath + 'panel/api/users/export');
+      },
+      async importUsers(event) {
+        const file = event.target.files[0];
+        event.target.value = '';
+        if (!file || this.importing) return;
+        if (file.size > 16 * 1024 * 1024) {
+          this.toast('Размер файла превышает 16 МиБ', false);
+          return;
+        }
+        if (!confirm('Добавить пользователей из файла? Записи с существующим паролем будут пропущены.')) return;
+        this.importing = true;
+        try {
+          const response = await wdttFetchPost(basePath + 'panel/api/users/import', await file.text());
+          const result = await response.json();
+          if (!response.ok || !result.success) throw new Error(result.msg || 'Не удалось импортировать пользователей');
+          this.toast('Добавлено: ' + result.obj.created + ', пропущено: ' + result.obj.skipped, true);
+          if (result.obj.warning) this.$message.warning(result.obj.warning);
+          await this.loadUsers();
+        } catch (error) {
+          this.toast(error.message || 'Не удалось импортировать пользователей', false);
+        } finally {
+          this.importing = false;
+        }
+      },
       rowKey(row) {
         return row.is_main ? '__main__' : (row.password_key || row.password);
       },
