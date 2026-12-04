@@ -22,6 +22,8 @@ var (
 	maxRootRefRe = regexp.MustCompile(`((?:href|src)=")/([^/"])`)
 	maxBaseRe    = regexp.MustCompile(`\bbase: ""`)
 	maxWSHostRe  = regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)*\.oneme\.ru$`)
+	// The web client's version sits next to its WebSocket address; the account record reports it like the client does.
+	maxVersionRe = regexp.MustCompile("wss://api\\.oneme\\.ru/websocket`,\\w+=`([0-9.]{3,20})`")
 	maxClient    = &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 )
 
@@ -34,10 +36,7 @@ func maxLoginHook(prefix string) string {
 	return `<script>(()=>{const P=` + jsonEscape(prefix) + `,W=window.WebSocket;` +
 		`function S(u,p){try{const x=new URL(u,location.href);if(/(^|\.)oneme\.ru$/.test(x.hostname)){` +
 		`u=(location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+P+'/ws?h='+encodeURIComponent(x.hostname)+'&p='+encodeURIComponent(x.pathname+x.search)}}catch(e){}` +
-		`const s=p===undefined?new W(u):new W(u,p),f=s.send;` +
-		// The session start (opcode 6) carries the exact device and client the account record needs.
-		`s.send=function(d){try{if(typeof d==='string'){const m=JSON.parse(d);if(m.opcode===6&&m.payload&&m.payload.userAgent){window.__wdttMaxAgent=m.payload.userAgent;window.__wdttMaxDevice=m.payload.deviceId}}}catch(e){}return f.call(this,d)};` +
-		`return s}S.prototype=W.prototype;S.CONNECTING=0;S.OPEN=1;S.CLOSING=2;S.CLOSED=3;window.WebSocket=S;` +
+		`return p===undefined?new W(u):new W(u,p)}S.prototype=W.prototype;S.CONNECTING=0;S.OPEN=1;S.CLOSING=2;S.CLOSED=3;window.WebSocket=S;` +
 		`if(navigator.serviceWorker){navigator.serviceWorker.register=()=>Promise.reject(new Error('disabled'))}})();</script>`
 }
 
@@ -112,6 +111,20 @@ func (a *App) handleMaxLoginProxy(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(resp.StatusCode)
 		_, _ = io.WriteString(w, rewriteMaxHTML(string(body), prefix))
+		return
+	}
+	if strings.Contains(resp.Header.Get("Content-Type"), "javascript") && resp.ContentLength < 8<<20 {
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		if m := maxVersionRe.FindSubmatch(body); m != nil {
+			body = append(body, []byte("\n;globalThis.__wdttMaxVersion="+jsonEscape(string(m[1]))+";\n")...)
+			w.Header().Set("Cache-Control", "no-store")
+		}
+		w.WriteHeader(resp.StatusCode)
+		_, _ = w.Write(body)
 		return
 	}
 	w.WriteHeader(resp.StatusCode)

@@ -46,7 +46,7 @@
       </a-select>
      </a-form-item>
      <a-form-item label="Сервис по умолчанию в ссылках">
-      <a-radio-group v-model="ib.provider"><a-radio-button value="">Авто</a-radio-button><a-radio-button value="vk">VK</a-radio-button><a-radio-button value="max">MAX</a-radio-button></a-radio-group>
+      <a-radio-group v-model="ib.provider" button-style="solid"><a-radio-button value="">Авто</a-radio-button><a-radio-button value="vk">VK</a-radio-button><a-radio-button value="max">MAX</a-radio-button></a-radio-group>
       <a-button type="primary" style="margin-left:12px" @click="post({op:'inbound',key:ib.key,accounts:ib.accounts,provider:ib.provider},'Сохранено')">Сохранить</a-button>
      </a-form-item>
     </a-form>
@@ -151,17 +151,20 @@ const app=new Vue({el:'#app',delimiters:['[[',']]'],data:{themeSwitcher,basePath
   const w=frame.contentWindow,parse=v=>{try{return JSON.parse(v)}catch(e){return v}};
   const auth=parse(localStorage.getItem('__oneme_auth'));if(!auth||typeof auth.token!=='string')return {};
   const fields=v=>[v&&v.deviceId,v&&v.device_id,v&&v.deviceID,v&&v.device&&v.device.id];
-  const candidates=[w.__wdttMaxDevice,...fields(auth)];
+  const candidates=[...fields(auth)];
   for(const key of Object.keys(localStorage)){if(key.startsWith('__oneme_')){const v=parse(localStorage.getItem(key));candidates.push(...fields(v));if(/device/i.test(key))candidates.push(v)}}
   const device=candidates.find(v=>typeof v==='string'&&/^[^\s]{4,128}$/.test(v));
   const prefix=basePath+'panel/max/login/',path=w.location.pathname.startsWith(prefix)?w.location.pathname.slice(prefix.length):'';
   const segments=path.split('/').filter(Boolean),query=new URLSearchParams(w.location.search);
   const first=['chat','chats','c'].includes(segments[0])?segments[1]:segments[0];
   const group=[first,query.get('chat_id'),query.get('chatId'),query.get('chat'),query.get('chat_id_str')].find(v=>v&&MAX_GROUP.test(v));
-  const agent={};
-  const captured=w.__wdttMaxAgent;
-  if(captured){for(const [k,v] of Object.entries(captured))if(typeof v==='string'||typeof v==='number')agent[k]=String(v)}
-  else Object.assign(agent,{deviceType:'WEB',pushDeviceType:'WEBPUSH',headerUserAgent:navigator.userAgent,locale:navigator.language,deviceLocale:navigator.language.slice(0,2),screen:screen.height+'x'+screen.width+' '+devicePixelRatio.toFixed(1)+'x',timezone:Intl.DateTimeFormat().resolvedOptions().timeZone});
+  // The fields the MAX web client sends at session start, with its own version read by the panel's proxy.
+  const ua=navigator.userAgent,locale=parse(localStorage.getItem('__oneme_locale'));
+  const browser=(/Edg\//.test(ua)&&'Edge')||(/OPR\//.test(ua)&&'Opera')||(/Firefox\//.test(ua)&&'Firefox')||(/Chrome\//.test(ua)&&'Chrome')||(/Safari\//.test(ua)&&'Safari')||'Browser';
+  const os=(/Windows/.test(ua)&&'Windows')||(/Android/.test(ua)&&'Android')||(/iPhone|iPad/.test(ua)&&'iOS')||(/Mac OS X/.test(ua)&&'macOS')||(/Linux/.test(ua)&&'Linux')||navigator.platform;
+  const agent={deviceType:'WEB',pushDeviceType:'WEBPUSH',locale:typeof locale==='string'?locale:navigator.language.slice(0,2),deviceLocale:navigator.language.slice(0,2),
+   osVersion:os,deviceName:browser,headerUserAgent:ua,screen:screen.height+'x'+screen.width+' '+devicePixelRatio.toFixed(1)+'x',timezone:Intl.DateTimeFormat().resolvedOptions().timeZone};
+  if(typeof w.__wdttMaxVersion==='string')agent.appVersion=w.__wdttMaxVersion;
   return {token:auth.token,device,group,agent};
  },
  async pollMax(){

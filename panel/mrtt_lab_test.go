@@ -69,3 +69,10 @@ func TestVKTokenFromURL(t *testing.T) {
 		t.Fatal("token taken from a foreign host")
 	}
 }
+
+func TestMaxVersionFromClientScript(t *testing.T) {
+	m := maxVersionRe.FindSubmatch([]byte("e.env;var Xe=`wss://api.oneme.ru/websocket`,Ze=`26.12.2`,Qe=`23556`"))
+	if m == nil || string(m[1]) != "26.12.2" {
+		t.Fatal("version not found", m)
+	}
+}
