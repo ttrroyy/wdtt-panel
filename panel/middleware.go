@@ -38,7 +38,8 @@ func (w *gzipResponseWriter) Flush() {
 
 func gzipMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodHead || r.Header.Get("Upgrade") != "" {
+		// The sign-in window's picture is already JPEG: gzip would only add CPU and delay to every frame.
+		if r.Method == http.MethodHead || r.Header.Get("Upgrade") != "" || (r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/lab-browser")) {
 			next.ServeHTTP(w, r)
 			return
 		}

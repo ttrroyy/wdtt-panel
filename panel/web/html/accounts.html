@@ -11,7 +11,6 @@
  .lab-screen.dark{background:#141414}
  .lab-screen img{width:100%;height:100%;display:block;cursor:pointer;user-select:none}
  .lab-screen-wait{height:100%;display:flex;align-items:center;justify-content:center}
- .lab-window-tools{display:flex;gap:8px;margin-top:8px;justify-content:center}
  .lab-keys{position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;pointer-events:none}
 </style>
 {{ template "page/head_end" .}}
@@ -79,10 +78,6 @@
     <div v-if="!win.loaded" class="lab-screen-wait"><a-spin></a-spin></div>
     <input ref="keys" class="lab-keys" value=" " autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Ввод в окно входа" @input="winInput" @keydown="winKey" @focus="$event.target.setSelectionRange(1,1)">
    </div>
-   <div class="lab-window-tools">
-    <a-button icon="arrow-left" @click="winSend({type:'back'})">Назад</a-button>
-    <a-button icon="reload" @click="startWindow(win.provider,win.id)">Начать заново</a-button>
-   </div>
    <p class="fleet-muted" style="margin-top:8px">Это настоящая страница [[ win.provider==='vk'?'VK':'MAX' ]] в браузере на сервере панели: нажимайте и печатайте прямо в ней. [[ win.provider==='vk'?'После входа разрешите доступ, аккаунт сохранится сам.':'Войдите по номеру или QR-коду, затем откройте группу для звонков: аккаунт сохранится сам.' ]]</p>
   </a-modal>
 
@@ -102,7 +97,7 @@
 <script>
 const LAB_KEYS=['Backspace','Tab','Enter','Escape','ArrowLeft','ArrowUp','ArrowRight','ArrowDown','Delete','Home','End'];
 const app=new Vue({el:'#app',delimiters:['[[',']]'],data:{themeSwitcher,basePath,icons:WDTT_LAB_ICONS,accounts:[],inbounds:[],users:{},standalone:false,loading:false,syncing:false,error:'',
- win:{visible:false,provider:'vk',id:'',status:'',stream:'',loaded:false},queue:Promise.resolve(),importForm:{visible:false,id:'',label:'',text:''}},methods:{
+ win:{visible:false,provider:'vk',id:'',status:'',stream:'',loaded:false},pending:[],sending:false,importForm:{visible:false,id:'',label:'',text:''}},methods:{
  apply(obj){this.accounts=obj.accounts;this.inbounds=obj.inbounds;this.users=obj.users||{};this.standalone=obj.standalone},
  async load(){this.loading=true;this.error='';try{this.apply(await fleetRequest('mrtt-lab'))}catch(e){this.error=e.message}finally{this.loading=false}},
  async post(body,done){try{this.apply(await fleetRequest('mrtt-lab',body));if(done)this.$message.success(done);return true}catch(e){this.$message.error(e.message);return false}},
@@ -130,8 +125,9 @@ const app=new Vue({el:'#app',delimiters:['[[',']]'],data:{themeSwitcher,basePath
   }
  },
  closeWindow(){this.win.visible=false;this.win.stream='';fleetRequest('lab-browser',{op:'stop'}).catch(()=>{})},
- // Input goes in order: a word typed fast must not arrive shuffled.
- winSend(input){this.queue=this.queue.then(()=>fleetRequest('lab-browser',{op:'input',input})).catch(e=>this.$message.error(e.message))},
+ // Input goes in order, one request at a time; letters typed while one is on its way leave together.
+ winSend(input){const q=this.pending,last=q[q.length-1];if(input.type==='text'&&last&&last.type==='text')last.text+=input.text;else q.push(input);if(!this.sending)this.winFlush()},
+ async winFlush(){this.sending=true;while(this.pending.length){const input=this.pending.shift();try{await fleetRequest('lab-browser',{op:'input',input})}catch(e){this.$message.error(e.message)}}this.sending=false},
  // A click also focuses the hidden field, so a phone opens its keyboard and a computer types straight into the page.
  winClick(e){const r=e.target.getBoundingClientRect();this.winSend({type:'click',x:(e.clientX-r.left)*400/r.width,y:(e.clientY-r.top)*720/r.height});this.$refs.keys.focus({preventScroll:true})},
  winWheel(e){this.winSend({type:'wheel',dy:e.deltaY})},
