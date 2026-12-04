@@ -97,6 +97,26 @@ if [[ ! -x "$WDTT_GO_DIR/bin/go" ]] || [[ $("$WDTT_GO_DIR/bin/go" version) != *g
     rm -f -- "$GO_ARCHIVE"
 fi
 export PATH="$WDTT_GO_DIR/bin:/root/.cargo/bin:$PATH"
+if [[ "$INSTALL_ROLE" != node ]]; then
+# The account lab signs in on the real VK and MAX pages, as the MRTT app does in its WebView.
+step "Браузер для входа в VK и MAX"
+if ! apt-get install -y -qq chromium-headless-shell; then
+    CHROME_DIR=/usr/local/lib/wdtt/chrome-headless-shell
+    if [[ "$GO_ARCH" == amd64 && ! -x "$CHROME_DIR/chrome-headless-shell" ]]; then
+        for lib in libnss3 libnspr4 libatk1.0-0 libatk1.0-0t64 libatk-bridge2.0-0 libatk-bridge2.0-0t64 libcups2 libcups2t64 libdrm2             libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2 libasound2t64 libpango-1.0-0 libcairo2 fonts-liberation; do
+            apt-get install -y -qq --no-install-recommends "$lib" >/dev/null 2>&1 || true
+        done
+        CHROME_URL=$(curl -fsSL --max-time 30 https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json |
+            python3 -c 'import json,sys; print(next(d["url"] for d in json.load(sys.stdin)["channels"]["Stable"]["downloads"]["chrome-headless-shell"] if d["platform"]=="linux64"))' || true)
+        CHROME_TEMP=$(mktemp -d /tmp/wdtt-chrome.XXXXXX)
+        if [[ -n "$CHROME_URL" ]] && curl -fsSL --max-time 600 "$CHROME_URL" -o "$CHROME_TEMP/chrome.zip" && unzip -q "$CHROME_TEMP/chrome.zip" -d "$CHROME_TEMP"; then
+            rm -rf "$CHROME_DIR" && mv "$CHROME_TEMP/chrome-headless-shell-linux64" "$CHROME_DIR"
+        fi
+        rm -rf "$CHROME_TEMP"
+    fi
+    [[ -x "$CHROME_DIR/chrome-headless-shell" ]] || echo 'Браузер для входа не установлен: аккаунты VK и MAX можно добавить вставкой записи MRTT.' >&2
+fi
+fi
 export GOPATH=${GOPATH:-/var/cache/wdtt-build/go} GOCACHE=${GOCACHE:-/var/cache/wdtt-build/go-build}
 export CARGO_HOME=${CARGO_HOME:-/root/.cargo} RUSTUP_HOME=${RUSTUP_HOME:-/root/.rustup}
 install -d -m 700 /etc/wdtt /etc/wdtt/protocols

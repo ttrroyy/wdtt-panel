@@ -56,6 +56,7 @@ func TestVKTokenFromPastedAddress(t *testing.T) {
 	token := "vk1.a.AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"
 	for _, pasted := range []string{
 		"https://oauth.vk.com/blank.html#access_token=" + token + "&expires_in=0&user_id=1",
+		"https://oauth.vk.ru/blank.html#access_token=" + token + "&expires_in=0&user_id=1",
 		"  oauth.vk.com/blank.html#access_token=" + token + "&user_id=1 ",
 		token,
 	} {

@@ -522,7 +522,7 @@ func vkTokenFromPaste(text string) string {
 			text = "https://" + text
 		}
 		u, err := url.Parse(text)
-		if err != nil || u.Host != "oauth.vk.com" || u.Path != "/blank.html" {
+		if err != nil || (u.Host != "oauth.vk.com" && u.Host != "oauth.vk.ru") || u.Path != "/blank.html" {
 			return ""
 		}
 		values, _ := url.ParseQuery(u.Fragment)

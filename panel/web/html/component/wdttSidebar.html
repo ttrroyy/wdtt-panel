@@ -6,7 +6,7 @@
             <a-theme-switch></a-theme-switch>
             <a-menu :theme="themeSwitcher.currentTheme" mode="inline" :selected-keys="activeTab"
                 @click="({key}) => openLink(key)">
-                <a-menu-item v-for="tab in tabs" :key="tab.key">
+                <a-menu-item v-for="tab in tabs" :key="tab.key" :class="{ 'wdtt-menu-wrap': tab.wrap }">
                     <span v-if="tab.svg" class="anticon wdtt-svg-icon" v-html="tab.svg"></span>
                     <a-icon v-else :type="tab.icon"></a-icon>
                     <span v-text="tab.title"></span>
@@ -21,7 +21,7 @@
             <a-theme-switch></a-theme-switch>
             <a-menu :theme="themeSwitcher.currentTheme" mode="inline" :selected-keys="activeTab"
                 @click="({key}) => openLink(key)">
-                <a-menu-item v-for="tab in tabs" :key="tab.key">
+                <a-menu-item v-for="tab in tabs" :key="tab.key" :class="{ 'wdtt-menu-wrap': tab.wrap }">
                     <span v-if="tab.svg" class="anticon wdtt-svg-icon" v-html="tab.svg"></span>
                     <a-icon v-else :type="tab.icon"></a-icon>
                     <span v-text="tab.title"></span>
@@ -34,6 +34,8 @@
 
 {{define "component/wdttSidebar"}}
 <style>
+    .ant-menu-item.wdtt-menu-wrap { height: auto !important; line-height: 1.25 !important; padding-top: 8px !important; padding-bottom: 8px !important; white-space: normal; display: flex; align-items: center; }
+    .ant-menu-item.wdtt-menu-wrap > span:last-child { white-space: normal; }
     .ant-sidebar>.ant-layout-sider { height: 100%; }
     .wdtt-svg-icon svg { width: 1em; height: 1em; vertical-align: -0.125em; }
     .brand-wdtt {
@@ -69,7 +71,7 @@
                     { key: '{{ .base_path }}panel/connections', icon: 'api', title: '{{ i18n "menu.inbounds"}}' },
                     { key: '{{ .base_path }}panel/users', icon: 'team', title: '{{ i18n "menu.users"}}' },
                     { key: '{{ .base_path }}panel/nodes', icon: 'cluster', title: 'Ноды' },
-                    { key: '{{ .base_path }}panel/accounts', svg: WDTT_LAB_ICONS.max, title: 'Лаборатория аккаунтов' },
+                    { key: '{{ .base_path }}panel/accounts', svg: WDTT_LAB_ICONS.max, title: 'Лаборатория аккаунтов', wrap: true },
                     { key: '{{ .base_path }}panel/api-keys', icon: 'key', title: 'API-ключи' },
                     { key: '{{ .base_path }}panel/settings', icon: 'setting', title: '{{ i18n "menu.settings"}}' },
                     { key: '{{ .base_path }}panel/xray', icon: 'tool', title: '{{ i18n "menu.xray"}}' },
