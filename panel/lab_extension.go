@@ -19,7 +19,7 @@ import (
 //go:embed web/extension/*
 var labExtensionFS embed.FS
 
-// labExtensionZip builds rawline-login.zip for the panel at origin (scheme://host[:port]).
+// labExtensionZip builds wdtt-panel-login.zip for the panel at origin (scheme://host[:port]).
 func labExtensionZip(origin string) ([]byte, error) {
 	u, err := url.Parse(origin)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Path != "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
@@ -46,7 +46,7 @@ func labExtensionZip(origin string) ([]byte, error) {
 		if strings.HasSuffix(path, "/manifest.json") {
 			data = bytes.ReplaceAll(data, []byte(`"__PANEL_MATCH__"`), quoted)
 		}
-		w, err := z.Create("rawline-login/" + strings.TrimPrefix(path, "web/extension/"))
+		w, err := z.Create("wdtt-panel-login/" + strings.TrimPrefix(path, "web/extension/"))
 		if err != nil {
 			return err
 		}
@@ -56,11 +56,11 @@ func labExtensionZip(origin string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	w, err := z.Create("rawline-login/config.js")
+	w, err := z.Create("wdtt-panel-login/config.js")
 	if err != nil {
 		return nil, err
 	}
-	fmt.Fprintf(w, "// The panel this copy belongs to.\nconst RAWLINE_PANEL_ORIGIN = %s;\nconst RAWLINE_PANEL_MATCH = %s;\n", config, quoted)
+	fmt.Fprintf(w, "// The panel this copy belongs to.\nconst WDTT_PANEL_ORIGIN = %s;\nconst WDTT_PANEL_MATCH = %s;\n", config, quoted)
 	if err := z.Close(); err != nil {
 		return nil, err
 	}
@@ -79,6 +79,6 @@ func (a *App) handleLabExtension(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", `attachment; filename="rawline-login.zip"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="wdtt-panel-login.zip"`)
 	_, _ = w.Write(data)
 }

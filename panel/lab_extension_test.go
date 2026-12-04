@@ -30,7 +30,7 @@ func labExtensionFiles(t *testing.T, origin string) map[string]string {
 func TestLabExtensionIsBoundToThePanel(t *testing.T) {
 	files := labExtensionFiles(t, "http://127.0.0.1:2860")
 	for _, name := range []string{"manifest.json", "background.js", "panel.js", "vk.js", "max.js", "config.js", "icon-128.png"} {
-		if _, ok := files["rawline-login/"+name]; !ok {
+		if _, ok := files["wdtt-panel-login/"+name]; !ok {
 			t.Fatal("missing", name)
 		}
 	}
@@ -40,18 +40,18 @@ func TestLabExtensionIsBoundToThePanel(t *testing.T) {
 			Matches []string `json:"matches"`
 		} `json:"content_scripts"`
 	}
-	if err := json.Unmarshal([]byte(files["rawline-login/manifest.json"]), &manifest); err != nil {
+	if err := json.Unmarshal([]byte(files["wdtt-panel-login/manifest.json"]), &manifest); err != nil {
 		t.Fatal(err)
 	}
 	if manifest.HostPermissions[0] != "http://127.0.0.1/*" || manifest.ContentScripts[0].Matches[0] != "http://127.0.0.1/*" {
 		t.Fatal(manifest)
 	}
-	if !strings.Contains(files["rawline-login/config.js"], `RAWLINE_PANEL_ORIGIN = "http://127.0.0.1:2860"`) {
-		t.Fatal(files["rawline-login/config.js"])
+	if !strings.Contains(files["wdtt-panel-login/config.js"], `WDTT_PANEL_ORIGIN = "http://127.0.0.1:2860"`) {
+		t.Fatal(files["wdtt-panel-login/config.js"])
 	}
-	if v6 := labExtensionFiles(t, "https://[2001:db8::1]:8443"); !strings.Contains(v6["rawline-login/manifest.json"], `"https://[2001:db8::1]/*"`) ||
-		!strings.Contains(v6["rawline-login/config.js"], `"https://[2001:db8::1]:8443"`) {
-		t.Fatal("IPv6 panel", v6["rawline-login/manifest.json"])
+	if v6 := labExtensionFiles(t, "https://[2001:db8::1]:8443"); !strings.Contains(v6["wdtt-panel-login/manifest.json"], `"https://[2001:db8::1]/*"`) ||
+		!strings.Contains(v6["wdtt-panel-login/config.js"], `"https://[2001:db8::1]:8443"`) {
+		t.Fatal("IPv6 panel", v6["wdtt-panel-login/manifest.json"])
 	}
 	for _, bad := range []string{"", "javascript:alert(1)", "http://host/path", "http://user@host", "ftp://host"} {
 		if _, err := labExtensionZip(bad); err == nil {

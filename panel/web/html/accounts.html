@@ -34,7 +34,7 @@
    <div :class="'lab-ext'+(ext.ready?' ok':'')">
     <a-icon :type="ext.ready?'check-circle':'info-circle'" :style="{fontSize:'22px',color:ext.ready?'#52c41a':'#1677ff'}"></a-icon>
     <div class="lab-ext-text" v-if="ext.ready"><strong>Расширение для входа установлено.</strong> Нажмите «Добавить VK» или «Добавить MAX»: откроется обычное окно VK или MAX, как в приложении MRTT.</div>
-    <div class="lab-ext-text" v-else><strong>Для входа в VK и MAX нужно расширение Rawline.</strong> Оно открывает настоящие окна VK и MAX, как приложение MRTT на телефоне, и передаёт аккаунт в панель.</div>
+    <div class="lab-ext-text" v-else><strong>Для входа в VK и MAX нужно расширение wdtt-panel.</strong> Оно открывает настоящие окна VK и MAX, как приложение MRTT на телефоне, и передаёт аккаунт в панель.</div>
     <a-button v-else icon="question-circle" @click="showInstall()">Как установить</a-button>
    </div>
    <div class="lab-toolbar">
@@ -101,7 +101,7 @@
     <ol v-else>
      <li>Войдите в MAX в открывшемся окне: по номеру телефона или QR-коду.</li>
      <li>Откройте группу, через которую пойдут звонки. Если её нет, создайте. Аккаунт сохранится, как только группа откроется.</li>
-     <li>Потом не нажимайте «Выйти» в MAX в этом браузере: это отключит аккаунт и в панели. Вкладку можно просто закрыть.</li>
+     <li>Окно закроется само. Аккаунт останется на сервере, а этот браузер забудет вход в MAX, как в приложении MRTT. Если вы пользовались MAX в этом браузере, войдите в нём заново.</li>
     </ol>
     <p class="fleet-muted" style="margin:0">Не видите окно? Оно могло открыться за этим окном: посмотрите на панели задач.</p>
     <div style="display:flex;gap:8px"><a-button icon="export" @click="startLogin(login.provider)">Открыть окно ещё раз</a-button><a-button @click="cancelLogin">Отмена</a-button></div>
@@ -113,17 +113,17 @@
    <p>Расширение открывает настоящие окна VK и MAX, как приложение MRTT на телефоне, и передаёт аккаунт только в эту панель. Устанавливается один раз, около минуты.</p>
    <ol class="lab-steps">
     <li><h4>Скачайте расширение</h4>
-     <p>Файл <b>rawline-login.zip</b>. Он настроен на эту панель.</p>
-     <a-button type="primary" icon="download" :href="extensionURL">Скачать rawline-login.zip</a-button></li>
+     <p>Файл <b>wdtt-panel-login.zip</b>. Он настроен на эту панель.</p>
+     <a-button type="primary" icon="download" :href="extensionURL">Скачать wdtt-panel-login.zip</a-button></li>
     <li><h4>Распакуйте архив</h4>
-     <p>Нажмите на скачанный файл правой кнопкой мыши и выберите «Извлечь всё». Появится папка <b>rawline-login</b>. Переложите её туда, где она будет лежать всегда, например в «Документы»: если папку удалить, расширение перестанет работать.</p></li>
+     <p>Нажмите на скачанный файл правой кнопкой мыши и выберите «Извлечь всё». Появится папка <b>wdtt-panel-login</b>. Переложите её туда, где она будет лежать всегда, например в «Документы»: если папку удалить, расширение перестанет работать.</p></li>
     <li><h4>Откройте страницу расширений</h4>
      <p>Сайт не может открыть её сам. Скопируйте адрес и вставьте его в адресную строку новой вкладки:</p>
      <div class="lab-addr"><code>[[ browser.page ]]</code><a-button size="small" icon="copy" @click="copyAddress">Копировать</a-button></div></li>
     <li><h4>Включите «Режим разработчика»</h4>
      <p>[[ browser.devMode ]]</p></li>
     <li><h4>Нажмите «[[ browser.load ]]»</h4>
-     <p>Появится кнопка «[[ browser.load ]]». Нажмите её и выберите папку <b>rawline-login</b> (ту, внутри которой лежит файл manifest.json).</p></li>
+     <p>Появится кнопка «[[ browser.load ]]». Нажмите её и выберите папку <b>wdtt-panel-login</b> (ту, внутри которой лежит файл manifest.json).</p></li>
     <li><h4>Вернитесь сюда</h4>
      <p v-if="ext.ready" style="color:#52c41a"><a-icon type="check-circle"></a-icon> Готово, расширение установлено.</p>
      <p v-else><a-spin size="small"></a-spin>&nbsp; Панель сама заметит расширение. Если долго ничего не происходит, обновите страницу (F5).</p></li>
@@ -180,10 +180,10 @@ const app=new Vue({el:'#app',delimiters:['[[',']]'],data:{themeSwitcher,basePath
  showInstall(next){this.install={visible:true,next:next||''}},
  copyAddress(){navigator.clipboard.writeText(this.browser.page).then(()=>this.$message.success('Адрес скопирован'),()=>this.$message.error('Не удалось скопировать: выделите адрес и скопируйте вручную'))},
  // The extension answers on this page through window messages; nothing else on the page can open its windows.
- ping(){window.postMessage({source:'rawline-panel',type:'ping'},location.origin)},
+ ping(){window.postMessage({source:'wdtt-panel',type:'ping'},location.origin)},
  onExtension(event){
   const msg=event.data;
-  if(event.source!==window||event.origin!==location.origin||!msg||msg.source!=='rawline-ext')return;
+  if(event.source!==window||event.origin!==location.origin||!msg||msg.source!=='wdtt-ext')return;
   if(msg.type==='pong'&&!this.ext.ready){
    this.ext={ready:true,version:msg.version};
    if(this.install.visible){this.install.visible=false;this.$message.success('Расширение установлено');if(this.install.next)this.startLogin(this.install.next)}
@@ -194,9 +194,9 @@ const app=new Vue({el:'#app',delimiters:['[[',']]'],data:{themeSwitcher,basePath
   if(!this.ext.ready){this.showInstall(provider);return}
   const nonce=Math.random().toString(36).slice(2)+Date.now().toString(36);
   this.login={visible:true,provider,nonce,error:'',saving:false};
-  window.postMessage({source:'rawline-panel',type:'login',provider,nonce},location.origin);
+  window.postMessage({source:'wdtt-panel',type:'login',provider,nonce},location.origin);
  },
- cancelLogin(){window.postMessage({source:'rawline-panel',type:'cancel',nonce:this.login.nonce},location.origin);this.login.visible=false},
+ cancelLogin(){window.postMessage({source:'wdtt-panel',type:'cancel',nonce:this.login.nonce},location.origin);this.login.visible=false},
  async loginResult(msg){
   if(msg.error==='cancelled'){this.login.visible=false;this.$message.info('Окно входа закрыто');return}
   if(msg.error){this.login.error=msg.error;return}

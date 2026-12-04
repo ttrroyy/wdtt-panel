@@ -1,4 +1,4 @@
-// Rawline: opens the real VK and MAX sign-in windows for the panel this copy was downloaded from,
+// wdtt-panel: opens the real VK and MAX sign-in windows for the panel this copy was downloaded from,
 // as the MRTT app opens its WebView, and hands the account back to that panel only.
 importScripts('config.js');
 
@@ -18,7 +18,15 @@ async function finish(tabId, result, closeAfter) {
   await saveLogins(all);
   chrome.tabs.sendMessage(login.panelTab, Object.assign({type: 'result', nonce: login.nonce, provider: login.provider}, result),
     {frameId: login.panelFrame}).catch(() => {});
-  setTimeout(() => chrome.windows.remove(login.windowId).catch(() => {}), closeAfter);
+  setTimeout(async () => {
+    await chrome.windows.remove(login.windowId).catch(() => {});
+    // The MAX session now belongs to the server, as in the MRTT app: the browser forgets it without signing out,
+    // so a later «Выйти» on web.max.ru cannot end the session the panel uses.
+    if (login.provider === 'max' && result.record) {
+      chrome.browsingData.remove({origins: ['https://web.max.ru']},
+        {cookies: true, localStorage: true, indexedDB: true, cacheStorage: true, serviceWorkers: true, fileSystems: true}).catch(() => {});
+    }
+  }, closeAfter);
   return login;
 }
 
@@ -38,7 +46,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
     if (msg.op === 'login' || msg.op === 'cancel') {
       // Only the panel this copy was made for may ask for an account.
-      if (sender.origin !== RAWLINE_PANEL_ORIGIN) return reply({error: 'чужая страница'});
+      if (sender.origin !== WDTT_PANEL_ORIGIN) return reply({error: 'чужая страница'});
       if (msg.op === 'cancel') {
         const all = await logins();
         for (const [tabId, login] of Object.entries(all)) {
@@ -88,7 +96,7 @@ chrome.windows.onRemoved.addListener(async windowId => {
 
 // Right after installation the panel's open tabs get the bridge too, so it notices the extension without a reload.
 chrome.runtime.onInstalled.addListener(async () => {
-  for (const tab of await chrome.tabs.query({url: RAWLINE_PANEL_MATCH})) {
+  for (const tab of await chrome.tabs.query({url: WDTT_PANEL_MATCH})) {
     chrome.scripting.executeScript({target: {tabId: tab.id}, files: ['config.js', 'panel.js']}).catch(() => {});
   }
 });

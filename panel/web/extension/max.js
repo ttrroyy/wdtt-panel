@@ -3,11 +3,6 @@
   const hello = await chrome.runtime.sendMessage({op: 'max-hello'}).catch(() => null);
   if (!hello || !hello.login) return;
 
-  const bar = document.createElement('div');
-  bar.setAttribute('style', 'position:fixed;left:12px;right:12px;bottom:12px;z-index:2147483647;padding:12px 16px;border-radius:12px;' +
-    'background:#6b4eff;color:#fff;font:14px/1.4 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.3);pointer-events:none');
-  const say = text => { bar.textContent = 'Rawline: ' + text; if (!bar.isConnected) document.documentElement.appendChild(bar); };
-
   const read = () => {
     const P = v => { try { return JSON.parse(v); } catch (e) { return v; } };
     const auth = P(localStorage.getItem('__oneme_auth'));
@@ -29,16 +24,10 @@
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone}}};
   };
 
-  const hints = {
-    login: 'войдите в MAX по номеру телефона или QR-коду.',
-    device: 'обновите страницу (F5): MAX не отдал ID устройства.',
-    group: 'откройте группу, через которую пойдут звонки. Если её нет, создайте. Аккаунт сохранится сам.'
-  };
   const timer = setInterval(() => {
     const now = read();
-    if (now.state !== 'ready') return say(hints[now.state]);
+    if (now.state !== 'ready') return;
     clearInterval(timer);
-    say('аккаунт отправлен в панель. Окно закроется само.');
     chrome.runtime.sendMessage({op: 'max', record: now.record}).catch(() => {});
   }, 1000);
 })();

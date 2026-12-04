@@ -1,12 +1,12 @@
-// Bridge between the Rawline panel page and the extension: runs only on the panel this copy was downloaded from.
+// Bridge between the wdtt-panel page and the extension: runs only on the panel this copy was downloaded from.
 (() => {
-  if (location.origin !== RAWLINE_PANEL_ORIGIN || window.__rawlineLogin) return;
-  window.__rawlineLogin = true;
+  if (location.origin !== WDTT_PANEL_ORIGIN || window.__wdttPanelLogin) return;
+  window.__wdttPanelLogin = true;
   const version = chrome.runtime.getManifest().version;
-  const post = msg => window.postMessage(Object.assign({source: 'rawline-ext'}, msg), location.origin);
+  const post = msg => window.postMessage(Object.assign({source: 'wdtt-ext'}, msg), location.origin);
   window.addEventListener('message', event => {
     const msg = event.data;
-    if (event.source !== window || event.origin !== location.origin || !msg || msg.source !== 'rawline-panel') return;
+    if (event.source !== window || event.origin !== location.origin || !msg || msg.source !== 'wdtt-panel') return;
     if (msg.type === 'ping') post({type: 'pong', version});
     if (msg.type === 'login') {
       chrome.runtime.sendMessage({op: 'login', provider: msg.provider, nonce: msg.nonce})
