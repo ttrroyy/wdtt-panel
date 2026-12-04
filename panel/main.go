@@ -149,7 +149,7 @@ func Run() error {
 	mux.HandleFunc(api+"api-keys", app.requireAuthCSRF(app.handleAPIKeys))
 	mux.HandleFunc(api+"protocols", app.requireAuthCSRF(app.handleProtocols))
 	mux.HandleFunc(api+"mrtt-lab", app.requireAuthCSRF(app.handleMRTTLab))
-	mux.HandleFunc(api+"lab-browser", app.requireAuthCSRF(app.handleLabBrowser))
+	mux.HandleFunc(api+"lab-extension", app.requireAuthCSRF(app.handleLabExtension))
 	mux.HandleFunc(api+"protocol-route-options", app.requireAuthCSRF(app.handleProtocolRouteOptions))
 	mux.HandleFunc(api+"status", app.requireAuthCSRF(app.handleStatus))
 	mux.HandleFunc(api+"inbound", app.requireAuthCSRF(app.handleInboundGet))

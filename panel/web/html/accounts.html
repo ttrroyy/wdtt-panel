@@ -7,11 +7,21 @@
  .lab-users{width:100%;border-collapse:collapse;margin-top:12px}
  .lab-users td,.lab-users th{padding:6px 8px;border-top:1px solid rgba(128,128,128,.2);text-align:left;vertical-align:middle}
  .lab-toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
- .lab-screen{position:relative;width:400px;max-width:100%;aspect-ratio:400/720;margin:0 auto;border:1px solid rgba(128,128,128,.3);border-radius:8px;overflow:hidden;outline:none;background:#fff}
- .lab-screen.dark{background:#141414}
- .lab-screen img{width:100%;height:100%;display:block;cursor:pointer;user-select:none}
- .lab-screen-wait{height:100%;display:flex;align-items:center;justify-content:center}
- .lab-keys{position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;pointer-events:none}
+ .lab-ext{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;margin-bottom:16px;border-radius:8px;border:1px solid rgba(128,128,128,.25)}
+ .lab-ext.ok{border-color:rgba(82,196,26,.5)}
+ .lab-ext-text{flex:1;min-width:220px}
+ .lab-steps{list-style:none;padding:0;margin:0;counter-reset:step}
+ .lab-steps>li{position:relative;padding:0 0 18px 44px;counter-increment:step}
+ .lab-steps>li:before{content:counter(step);position:absolute;left:0;top:0;width:30px;height:30px;border-radius:50%;background:#1677ff;color:#fff;font-weight:600;display:flex;align-items:center;justify-content:center}
+ .lab-steps>li:not(:last-child):after{content:"";position:absolute;left:14px;top:34px;bottom:4px;width:2px;background:rgba(128,128,128,.25)}
+ .lab-steps h4{margin:4px 0 4px;font-size:15px}
+ .lab-steps p{margin:0 0 8px}
+ .lab-addr{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+ .lab-addr code{padding:4px 10px;border-radius:6px;background:rgba(128,128,128,.15);font-size:14px}
+ .lab-wait{display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px;padding:8px 0}
+ .lab-wait .lab-icon{width:48px;height:48px}
+ .lab-wait ol{text-align:left;margin:0;padding-left:20px}
+ .lab-wait ol li{margin-bottom:6px}
 </style>
 {{ template "page/head_end" .}}
 {{ template "page/body_start" .}}
@@ -21,6 +31,13 @@
    <a-button slot="extra" icon="sync" :loading="loading" @click="load" aria-label="Обновить"></a-button>
    <a-alert v-if="error" :message="error" type="error" show-icon style="margin-bottom:16px"></a-alert>
    <p class="fleet-muted">Аккаунты VK и MAX для серверной привязки MRTT: VPS сама получает TURN через назначенный аккаунт, а приложение MRTT берёт его по ссылке профиля. Чтобы приложение включило привязку, у инбаунда MRTT должен быть указан домен MDTT.</p>
+   <div :class="'lab-ext'+(ext.ready?' ok':'')">
+    <a-icon :type="ext.ready?'check-circle':'info-circle'" :style="{fontSize:'22px',color:ext.ready?'#52c41a':'#1677ff'}"></a-icon>
+    <div class="lab-ext-text" v-if="ext.ready"><strong>Расширение для входа установлено.</strong> Нажмите «Добавить VK» или «Добавить MAX»: откроется обычное окно VK или MAX, как в приложении MRTT.</div>
+    <div class="lab-ext-text" v-else><strong>Для входа в VK и MAX нужно расширение Rawline.</strong> Оно открывает настоящие окна VK и MAX, как приложение MRTT на телефоне, и передаёт аккаунт в панель. Ставится один раз, около минуты.</div>
+    <a-button v-if="!ext.ready" type="primary" icon="download" @click="showInstall()">Установить расширение</a-button>
+    <a-button v-else icon="question-circle" @click="showInstall()">Как установить</a-button>
+   </div>
    <div class="lab-toolbar">
     <a-button type="primary" @click="openVK"><span class="lab-icon vk" v-html="icons.vk"></span>&nbsp;Добавить VK</a-button>
     <a-button type="primary" @click="openMax"><span class="lab-icon max" v-html="icons.max"></span>&nbsp;Добавить MAX</a-button>
@@ -71,14 +88,47 @@
    </div>
   </a-card>
 
-  <a-modal :class="themeSwitcher.currentTheme" :visible="win.visible" :title="win.provider==='vk'?'Вход в VK':'Вход в MAX'" :footer="null" :mask-closable="false" width="460px" @cancel="closeWindow">
-   <p class="fleet-muted" style="margin-bottom:8px">[[ win.status ]]</p>
-   <div :class="'lab-screen '+themeSwitcher.currentTheme" @wheel.prevent="winWheel">
-    <img v-if="win.stream" :src="win.stream" v-show="win.loaded" @load="win.loaded=true" @click="winClick" @mousedown.prevent alt="Страница входа" draggable="false">
-    <div v-if="!win.loaded" class="lab-screen-wait"><a-spin></a-spin></div>
-    <input ref="keys" class="lab-keys" value=" " autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Ввод в окно входа" @input="winInput" @keydown="winKey" @focus="$event.target.setSelectionRange(1,1)">
+  <a-modal :class="themeSwitcher.currentTheme" :visible="login.visible" :title="login.provider==='vk'?'Вход в VK':'Вход в MAX'" :footer="null" :mask-closable="false" width="480px" @cancel="cancelLogin">
+   <div class="lab-wait">
+    <span :class="'lab-icon '+login.provider" v-html="icons[login.provider]"></span>
+    <template v-if="login.saving"><a-spin></a-spin><strong>Сохраняем аккаунт…</strong></template>
+    <template v-else-if="login.error"><a-alert type="error" show-icon :message="login.error" style="width:100%"></a-alert></template>
+    <template v-else><a-spin></a-spin><strong>Окно [[ login.provider==='vk'?'VK':'MAX' ]] открыто. Ждём вход…</strong></template>
+    <ol v-if="login.provider==='vk'">
+     <li>Войдите в нужный аккаунт VK в открывшемся окне: по номеру, почте или QR-коду.</li>
+     <li>Нажмите «Разрешить». Окно закроется само, а аккаунт появится в списке.</li>
+     <li>Открылся не тот аккаунт? В окне VK нажмите «Сменить аккаунт» или выйдите из VK и войдите заново.</li>
+    </ol>
+    <ol v-else>
+     <li>Войдите в MAX в открывшемся окне: по номеру телефона или QR-коду.</li>
+     <li>Откройте группу, через которую пойдут звонки. Если её нет, создайте. Аккаунт сохранится, как только группа откроется.</li>
+     <li>Потом не нажимайте «Выйти» в MAX в этом браузере: это отключит аккаунт и в панели. Вкладку можно просто закрыть.</li>
+    </ol>
+    <p class="fleet-muted" style="margin:0">Не видите окно? Оно могло открыться за этим окном: посмотрите на панели задач.</p>
+    <div style="display:flex;gap:8px"><a-button icon="export" @click="startLogin(login.provider)">Открыть окно ещё раз</a-button><a-button @click="cancelLogin">Отмена</a-button></div>
    </div>
-   <p class="fleet-muted" style="margin-top:8px">Это настоящая страница [[ win.provider==='vk'?'VK':'MAX' ]] в браузере на сервере панели: нажимайте и печатайте прямо в ней. [[ win.provider==='vk'?'После входа разрешите доступ, аккаунт сохранится сам.':'Войдите по номеру или QR-коду, затем откройте группу для звонков: аккаунт сохранится сам.' ]]</p>
+  </a-modal>
+
+  <a-modal :class="themeSwitcher.currentTheme" v-model="install.visible" title="Установка расширения для входа" :footer="null" width="620px">
+   <a-alert v-if="!browser.supported" type="warning" show-icon style="margin-bottom:16px" message="В этом браузере расширение не работает" description="Откройте панель на компьютере в Chrome, Edge, Яндекс Браузере, Opera или Brave. С телефона аккаунт можно добавить кнопкой «Вставить запись»."></a-alert>
+   <p>Расширение открывает настоящие окна VK и MAX, как приложение MRTT на телефоне, и передаёт аккаунт только в эту панель. Устанавливается один раз, около минуты.</p>
+   <ol class="lab-steps">
+    <li><h4>Скачайте расширение</h4>
+     <p>Файл <b>rawline-login.zip</b>. Он настроен на эту панель.</p>
+     <a-button type="primary" icon="download" :href="extensionURL">Скачать rawline-login.zip</a-button></li>
+    <li><h4>Распакуйте архив</h4>
+     <p>Нажмите на скачанный файл правой кнопкой мыши и выберите «Извлечь всё». Появится папка <b>rawline-login</b>. Переложите её туда, где она будет лежать всегда, например в «Документы»: если папку удалить, расширение перестанет работать.</p></li>
+    <li><h4>Откройте страницу расширений</h4>
+     <p>Сайт не может открыть её сам. Скопируйте адрес и вставьте его в адресную строку новой вкладки:</p>
+     <div class="lab-addr"><code>[[ browser.page ]]</code><a-button size="small" icon="copy" @click="copyAddress">Копировать</a-button></div></li>
+    <li><h4>Включите «Режим разработчика»</h4>
+     <p>[[ browser.devMode ]]</p></li>
+    <li><h4>Нажмите «[[ browser.load ]]»</h4>
+     <p>Появится кнопка «[[ browser.load ]]». Нажмите её и выберите папку <b>rawline-login</b> (ту, внутри которой лежит файл manifest.json).</p></li>
+    <li><h4>Вернитесь сюда</h4>
+     <p v-if="ext.ready" style="color:#52c41a"><a-icon type="check-circle"></a-icon> Готово, расширение установлено.</p>
+     <p v-else><a-spin size="small"></a-spin>&nbsp; Панель сама заметит расширение. Если долго ничего не происходит, обновите страницу (F5).</p></li>
+   </ol>
   </a-modal>
 
   <a-modal :class="themeSwitcher.currentTheme" v-model="importForm.visible" title="Вставить запись аккаунта" ok-text="Сохранить" cancel-text="Закрыть" @ok="importRecord">
@@ -95,9 +145,18 @@
 {{ template "component/wdttSidebar" .}}
 {{ template "component/fleet" .}}
 <script>
-const LAB_KEYS=['Backspace','Tab','Enter','Escape','ArrowLeft','ArrowUp','ArrowRight','ArrowDown','Delete','Home','End'];
+// Where this browser keeps its extensions and how its buttons are called.
+function labBrowser(){
+ const ua=navigator.userAgent,mobile=/Android|iPhone|iPad|Mobile/.test(ua),chromium=!!window.chrome&&!mobile&&!/Firefox|FxiOS/.test(ua);
+ const top='Переключатель «Режим разработчика» находится справа вверху страницы расширений. Включите его.';
+ if(/Edg\//.test(ua))return{supported:chromium,page:'edge://extensions',load:'Загрузить распакованное',devMode:'Переключатель «Режим разработчика» находится в меню слева (на узком окне откройте меню кнопкой ☰). Включите его.'};
+ if(/YaBrowser/.test(ua))return{supported:chromium,page:'browser://extensions',load:'Загрузить распакованное расширение',devMode:top};
+ if(/OPR\//.test(ua))return{supported:chromium,page:'opera://extensions',load:'Загрузить распакованное расширение',devMode:top};
+ if(navigator.brave)return{supported:chromium,page:'brave://extensions',load:'Загрузить распакованное расширение',devMode:top};
+ return{supported:chromium,page:'chrome://extensions',load:'Загрузить распакованное расширение',devMode:top};
+}
 const app=new Vue({el:'#app',delimiters:['[[',']]'],data:{themeSwitcher,basePath,icons:WDTT_LAB_ICONS,accounts:[],inbounds:[],users:{},standalone:false,loading:false,syncing:false,error:'',
- win:{visible:false,provider:'vk',id:'',status:'',stream:'',loaded:false},pending:[],sending:false,importForm:{visible:false,id:'',label:'',text:''}},methods:{
+ ext:{ready:false,version:''},login:{visible:false,provider:'vk',nonce:'',error:'',saving:false},install:{visible:false,next:''},browser:labBrowser(),importForm:{visible:false,id:'',label:'',text:''}},methods:{
  apply(obj){this.accounts=obj.accounts;this.inbounds=obj.inbounds;this.users=obj.users||{};this.standalone=obj.standalone},
  async load(){this.loading=true;this.error='';try{this.apply(await fleetRequest('mrtt-lab'))}catch(e){this.error=e.message}finally{this.loading=false}},
  async post(body,done){try{this.apply(await fleetRequest('mrtt-lab',body));if(done)this.$message.success(done);return true}catch(e){this.$message.error(e.message);return false}},
@@ -107,35 +166,41 @@ const app=new Vue({el:'#app',delimiters:['[[',']]'],data:{themeSwitcher,basePath
  autoLabel(id){if(!id)return ' (нет)';const acc=this.accounts.find(a=>a.id===id);return ' ('+(acc&&acc.label||id)+')'},
  setUser(sub,p,value){const current=Object.assign({vk:'',max:''},this.users[sub]||{});current[p]=value;this.post({op:'user',sub_id:sub,vk:current.vk,max:current.max},'Назначение сохранено')},
  rename(acc){const label=prompt('Название аккаунта',acc.label||'');if(label!==null)this.post({op:'rename',id:acc.id,label},'Сохранено')},
- openVK(){this.startWindow('vk',this.nextID('vk'))},
- openMax(){this.startWindow('max',this.nextID('max'))},
- async startWindow(provider,id){
-  this.win={visible:true,provider,id,status:'Открываем страницу…',stream:'',loaded:false};
-  const run=this.win;
-  try{await fleetRequest('lab-browser',{op:'start',provider,id,dark:themeSwitcher.isDarkTheme})}catch(e){run.status=e.message;return}
-  // The picture comes as one MJPEG stream; the state is polled once a second.
-  run.stream=basePath+'panel/api/lab-browser?t='+Date.now();
-  while(this.win===run&&run.visible){
-   await new Promise(r=>setTimeout(r,1000));
-   if(this.win!==run||!run.visible)return;
-   let s;try{s=await fleetRequest('lab-browser',{op:'state'})}catch(e){run.status=e.message;continue}
-   if(s.status)run.status=s.status;
-   if(s.done&&!s.error){this.$message.success('Аккаунт '+(provider==='vk'?'VK':'MAX')+' сохранён');run.visible=false;run.stream='';this.load();return}
-   if(!s.open||s.id!==id){if(!s.done)run.status='Окно входа закрыто.';return}
+ openVK(){this.startLogin('vk')},
+ openMax(){this.startLogin('max')},
+ showInstall(next){this.install={visible:true,next:next||''}},
+ copyAddress(){navigator.clipboard.writeText(this.browser.page).then(()=>this.$message.success('Адрес скопирован'),()=>this.$message.error('Не удалось скопировать: выделите адрес и скопируйте вручную'))},
+ // The extension answers on this page through window messages; nothing else on the page can open its windows.
+ ping(){window.postMessage({source:'rawline-panel',type:'ping'},location.origin)},
+ onExtension(event){
+  const msg=event.data;
+  if(event.source!==window||event.origin!==location.origin||!msg||msg.source!=='rawline-ext')return;
+  if(msg.type==='pong'&&!this.ext.ready){
+   this.ext={ready:true,version:msg.version};
+   if(this.install.visible){this.install.visible=false;this.$message.success('Расширение установлено');if(this.install.next)this.startLogin(this.install.next)}
   }
+  if(msg.type==='result'&&msg.nonce===this.login.nonce&&this.login.visible)this.loginResult(msg);
  },
- closeWindow(){this.win.visible=false;this.win.stream='';fleetRequest('lab-browser',{op:'stop'}).catch(()=>{})},
- // Input goes in order, one request at a time; letters typed while one is on its way leave together.
- winSend(input){const q=this.pending,last=q[q.length-1];if(input.type==='text'&&last&&last.type==='text')last.text+=input.text;else q.push(input);if(!this.sending)this.winFlush()},
- async winFlush(){this.sending=true;while(this.pending.length){const input=this.pending.shift();try{await fleetRequest('lab-browser',{op:'input',input})}catch(e){this.$message.error(e.message)}}this.sending=false},
- // A click also focuses the hidden field, so a phone opens its keyboard and a computer types straight into the page.
- winClick(e){const r=e.target.getBoundingClientRect();this.winSend({type:'click',x:(e.clientX-r.left)*400/r.width,y:(e.clientY-r.top)*720/r.height});this.$refs.keys.focus({preventScroll:true})},
- winWheel(e){this.winSend({type:'wheel',dy:e.deltaY})},
- winKey(e){if(LAB_KEYS.includes(e.key)&&!e.ctrlKey&&!e.metaKey){e.preventDefault();this.winSend({type:'key',key:e.key})}},
- // The field keeps one space: typed or pasted text lands after it, and a phone's backspace that erases it means Backspace.
- winInput(e){const v=e.target.value;if(v==='')this.winSend({type:'key',key:'Backspace'});else if(v.length>1)this.winSend({type:'text',text:v.startsWith(' ')?v.slice(1):v.slice(0,-1)});e.target.value=' ';e.target.setSelectionRange(1,1)},
+ startLogin(provider){
+  if(!this.ext.ready){this.showInstall(provider);return}
+  const nonce=Math.random().toString(36).slice(2)+Date.now().toString(36);
+  this.login={visible:true,provider,nonce,error:'',saving:false};
+  window.postMessage({source:'rawline-panel',type:'login',provider,nonce},location.origin);
+ },
+ cancelLogin(){window.postMessage({source:'rawline-panel',type:'cancel',nonce:this.login.nonce},location.origin);this.login.visible=false},
+ async loginResult(msg){
+  if(msg.error==='cancelled'){this.login.visible=false;this.$message.info('Окно входа закрыто');return}
+  if(msg.error){this.login.error=msg.error;return}
+  this.login.saving=true;
+  const name=msg.provider==='vk'?'VK':'MAX',id=this.nextID(msg.provider);
+  const body=msg.provider==='vk'?{op:'vk-token',id,label:'',text:msg.token}:{op:'import',id,label:'',record:msg.record};
+  try{this.apply(await fleetRequest('mrtt-lab',body));this.login.visible=false;this.$message.success('Аккаунт '+name+' добавлен')}
+  catch(e){this.login.error='Аккаунт не сохранён: '+e.message}
+  this.login.saving=false;
+ },
  async importRecord(){let record;try{record=JSON.parse(this.importForm.text)}catch(e){this.$message.error('Запись должна быть JSON');return}
   if(await this.post({op:'import',id:this.importForm.id,label:this.importForm.label,record},'Аккаунт сохранён'))this.importForm.visible=false}
-},mounted(){this.load()}});
+},computed:{extensionURL(){return basePath+'panel/api/lab-extension?origin='+encodeURIComponent(location.origin)}},
+mounted(){this.load();window.addEventListener('message',this.onExtension);this.ping();this.pinger=setInterval(()=>{if(!this.ext.ready)this.ping()},1500)}});
 </script>
 {{ template "page/body_end" .}}
