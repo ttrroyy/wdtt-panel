@@ -34,8 +34,7 @@
    <div :class="'lab-ext'+(ext.ready?' ok':'')">
     <a-icon :type="ext.ready?'check-circle':'info-circle'" :style="{fontSize:'22px',color:ext.ready?'#52c41a':'#1677ff'}"></a-icon>
     <div class="lab-ext-text" v-if="ext.ready"><strong>Расширение для входа установлено.</strong> Нажмите «Добавить VK» или «Добавить MAX»: откроется обычное окно VK или MAX, как в приложении MRTT.</div>
-    <div class="lab-ext-text" v-else><strong>Для входа в VK и MAX нужно расширение Rawline.</strong> Оно открывает настоящие окна VK и MAX, как приложение MRTT на телефоне, и передаёт аккаунт в панель. Ставится один раз, около минуты.</div>
-    <a-button v-if="!ext.ready" type="primary" icon="download" @click="showInstall()">Установить расширение</a-button>
+    <div class="lab-ext-text" v-else><strong>Для входа в VK и MAX нужно расширение Rawline.</strong> Оно открывает настоящие окна VK и MAX, как приложение MRTT на телефоне, и передаёт аккаунт в панель.</div>
     <a-button v-else icon="question-circle" @click="showInstall()">Как установить</a-button>
    </div>
    <div class="lab-toolbar">
