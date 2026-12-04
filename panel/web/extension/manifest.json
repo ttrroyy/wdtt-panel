@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "Rawline: вход в VK и MAX",
+  "name": "wdtt-panel: логин VK и MAX",
   "version": "1.0.0",
-  "description": "Вход в VK и MAX для лаборатории аккаунтов панели Rawline в обычном окне браузера, как в приложении MRTT.",
+  "description": "Вход в VK и MAX для лаборатории аккаунтов панели wdtt-panel.",
   "icons": {"16": "icon-16.png", "32": "icon-32.png", "48": "icon-48.png", "128": "icon-128.png"},
-  "action": {"default_title": "Rawline: вход в VK и MAX", "default_icon": {"16": "icon-16.png", "32": "icon-32.png"}},
+  "action": {"default_title": "wdtt-panel: логин VK и MAX", "default_icon": {"16": "icon-16.png", "32": "icon-32.png"}},
   "background": {"service_worker": "background.js"},
   "permissions": ["storage", "scripting"],
   "host_permissions": ["__PANEL_MATCH__"],
