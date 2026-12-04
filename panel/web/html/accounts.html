@@ -28,7 +28,7 @@
 <a-layout id="app" v-cloak :class="themeSwitcher.currentTheme+' nodes-page'">
  <wdtt-sidebar></wdtt-sidebar><a-layout id="content-layout"><a-layout-content style="margin:24px 16px;min-width:0">
   <a-card title="Лаборатория аккаунтов">
-   <a-button slot="extra" icon="sync" :loading="loading" @click="load" aria-label="Обновить"></a-button>
+   <a-tooltip slot="extra" title="Обновить список" :overlay-class-name="themeSwitcher.currentTheme"><a-button icon="sync" :loading="loading" @click="refresh" aria-label="Обновить список"></a-button></a-tooltip>
    <a-alert v-if="error" :message="error" type="error" show-icon style="margin-bottom:16px"></a-alert>
    <p class="fleet-muted">Аккаунты VK и MAX для серверной привязки MRTT: VPS сама получает TURN через назначенный аккаунт, а приложение MRTT берёт его по ссылке профиля. Чтобы приложение включило привязку, у инбаунда MRTT должен быть указан домен MDTT.</p>
    <div :class="'lab-ext'+(ext.ready?' ok':'')">
@@ -49,8 +49,8 @@
     <div class="fleet-row-main"><div class="lab-row-title"><span :class="'lab-icon '+acc.provider" v-html="icons[acc.provider]"></span><strong>[[ acc.label || acc.id ]]</strong><a-tag>[[ acc.provider.toUpperCase() ]]</a-tag><span class="fleet-muted" v-if="acc.label">ID [[ acc.id ]]</span></div>
      <div class="fleet-muted">Подписок: [[ acc.users ]] · обновлён [[ new Date(acc.updated_at*1000).toLocaleString() ]]</div></div>
     <div class="fleet-actions">
-     <a-button icon="edit" @click="rename(acc)" aria-label="Переименовать"></a-button>
-     <a-popconfirm title="Удалить аккаунт? Подписки с ним потеряют серверную привязку." ok-text="Удалить" cancel-text="Отмена" @confirm="post({op:'delete',id:acc.id},'Аккаунт удалён')"><a-button icon="delete" type="danger" aria-label="Удалить аккаунт"></a-button></a-popconfirm>
+     <a-tooltip title="Переименовать" :overlay-class-name="themeSwitcher.currentTheme"><a-button icon="edit" @click="rename(acc)" aria-label="Переименовать"></a-button></a-tooltip>
+     <a-popconfirm title="Удалить аккаунт? Подписки с ним потеряют серверную привязку." ok-text="Удалить" cancel-text="Отмена" @confirm="post({op:'delete',id:acc.id},'Аккаунт удалён')"><a-tooltip title="Удалить" :overlay-class-name="themeSwitcher.currentTheme"><a-button icon="delete" type="danger" aria-label="Удалить аккаунт"></a-button></a-tooltip></a-popconfirm>
     </div>
    </div></div>
   </a-card>
@@ -131,6 +131,14 @@
    </ol>
   </a-modal>
 
+  <a-modal :class="themeSwitcher.currentTheme" v-model="renameForm.visible" title="Название аккаунта" ok-text="Сохранить" cancel-text="Отмена" @ok="saveRename">
+   <a-form layout="vertical">
+    <a-form-item :label="renameForm.provider.toUpperCase()+' · ID '+renameForm.id" extra="Название видно только в панели. Оставьте пустым, чтобы показывать ID.">
+     <a-input v-model.trim="renameForm.label" :max-length="100" placeholder="Например: основной VK" @press-enter="saveRename"></a-input>
+    </a-form-item>
+   </a-form>
+  </a-modal>
+
   <a-modal :class="themeSwitcher.currentTheme" v-model="importForm.visible" title="Вставить запись аккаунта" ok-text="Сохранить" cancel-text="Закрыть" @ok="importRecord">
    <a-form layout="vertical">
     <a-form-item label="ID аккаунта"><a-input v-model.trim="importForm.id" :max-length="64"></a-input></a-form-item>
@@ -156,7 +164,7 @@ function labBrowser(){
  return{supported:chromium,page:'chrome://extensions',load:'Загрузить распакованное расширение',devMode:top};
 }
 const app=new Vue({el:'#app',delimiters:['[[',']]'],data:{themeSwitcher,basePath,icons:WDTT_LAB_ICONS,accounts:[],inbounds:[],users:{},standalone:false,loading:false,syncing:false,error:'',
- ext:{ready:false,version:''},login:{visible:false,provider:'vk',nonce:'',error:'',saving:false},install:{visible:false,next:''},browser:labBrowser(),importForm:{visible:false,id:'',label:'',text:''}},methods:{
+ ext:{ready:false,version:''},login:{visible:false,provider:'vk',nonce:'',error:'',saving:false},install:{visible:false,next:''},browser:labBrowser(),renameForm:{visible:false,id:'',label:'',provider:'vk'},importForm:{visible:false,id:'',label:'',text:''}},methods:{
  apply(obj){this.accounts=obj.accounts;this.inbounds=obj.inbounds;this.users=obj.users||{};this.standalone=obj.standalone},
  async load(){this.loading=true;this.error='';try{this.apply(await fleetRequest('mrtt-lab'))}catch(e){this.error=e.message}finally{this.loading=false}},
  async post(body,done){try{this.apply(await fleetRequest('mrtt-lab',body));if(done)this.$message.success(done);return true}catch(e){this.$message.error(e.message);return false}},
@@ -165,7 +173,9 @@ const app=new Vue({el:'#app',delimiters:['[[',']]'],data:{themeSwitcher,basePath
  choice(sub,p){return ((this.users[sub]||{})[p])||''},
  autoLabel(id){if(!id)return ' (нет)';const acc=this.accounts.find(a=>a.id===id);return ' ('+(acc&&acc.label||id)+')'},
  setUser(sub,p,value){const current=Object.assign({vk:'',max:''},this.users[sub]||{});current[p]=value;this.post({op:'user',sub_id:sub,vk:current.vk,max:current.max},'Назначение сохранено')},
- rename(acc){const label=prompt('Название аккаунта',acc.label||'');if(label!==null)this.post({op:'rename',id:acc.id,label},'Сохранено')},
+ rename(acc){this.renameForm={visible:true,id:acc.id,label:acc.label||'',provider:acc.provider}},
+ async saveRename(){if(await this.post({op:'rename',id:this.renameForm.id,label:this.renameForm.label},'Название сохранено'))this.renameForm.visible=false},
+ async refresh(){await this.load();if(!this.error)this.$message.success('Список обновлён')},
  openVK(){this.startLogin('vk')},
  openMax(){this.startLogin('max')},
  showInstall(next){this.install={visible:true,next:next||''}},
