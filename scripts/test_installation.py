@@ -133,6 +133,20 @@ curl() {
                 self.assertEqual(len(list(Path(folder).glob('archive.*'))), 0 if corrupt else 1)
 
 
+@unittest.skipUnless(os.name == 'posix', 'installer runs on Linux')
+class SelectionTests(unittest.TestCase):
+    def test_empty_protocol_choice_selects_nothing(self):
+        # A node deployed or updated by the panel passes WDTT_PROTOCOLS=''; an empty name restarted wdtt-protocol@ and failed.
+        source = Path(__file__).resolve().parents[1].joinpath('install.sh').read_text()
+        line = next(l for l in source.splitlines() if l.startswith('mapfile -t SELECTED'))
+        for protocols, expected in (([], '0:'), (['mrtt', 'qwdtt'], '2:mrtt,qwdtt')):
+            with self.subTest(protocols=protocols), tempfile.TemporaryDirectory() as folder:
+                Path(folder, 'install-selection.json').write_text(json.dumps({'protocols': protocols}))
+                script = line + '\nIFS=,; echo "${#SELECTED[@]}:${SELECTED[*]}"'
+                result = subprocess.run(['bash', '-c', script], env=dict(os.environ, SELECTION_DIR=folder), capture_output=True, text=True)
+                self.assertEqual(result.stdout.strip(), expected, result.stderr)
+
+
 class TerminalPromptTests(unittest.TestCase):
     def test_a_question_reads_the_answer_from_a_terminal(self):
         # A run with no answer in the environment asks on /dev/tty, which is not seekable.

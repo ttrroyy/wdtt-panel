@@ -65,7 +65,8 @@ python3 "$SOURCE_DIR/scripts/local-install.py" choose
 python3 "$SOURCE_DIR/scripts/frontend.py" choose
 python3 "$SOURCE_DIR/scripts/preflight.py" "$INSTALL_ROLE"
 if (( CHECK_ONLY )); then exit 0; fi
-mapfile -t SELECTED < <(python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["protocols"]))' "$SELECTION_DIR/install-selection.json")
+# One line per protocol and none for an empty choice (a node deployed by the panel): an empty name broke the restart loop.
+mapfile -t SELECTED < <(python3 -c 'import json,sys; [print(p) for p in json.load(open(sys.argv[1]))["protocols"]]' "$SELECTION_DIR/install-selection.json")
 export DEBIAN_FRONTEND=noninteractive
 step "Установка пакетов"
 apt-get update -qq
