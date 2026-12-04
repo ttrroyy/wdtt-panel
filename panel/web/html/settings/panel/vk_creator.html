@@ -1,6 +1,15 @@
 {{define "settings/panel/vk_creator"}}
 <a-card title="VK Creator" hoverable>
-  <a-row :gutter="[16,16]">
+  <div class="text-muted" style="margin-bottom:8px">Аккаунт VK для звонков</div>
+  <a-select :value="vkCreator.creator_account" style="width:100%;max-width:420px" @change="setVkCreatorAccount">
+    <a-select-option value="">Cookies, сохранённые вручную</a-select-option>
+    <a-select-option v-for="a in (vkCreator.lab_vk || [])" :key="a.id" :value="a.id">VK · [[ a.label || a.id ]]</a-select-option>
+  </a-select>
+  <div class="text-muted" style="font-size:12px;margin-top:6px">
+    Вход в VK выполняется в окне VK во вкладке «Лаборатория аккаунтов», как в приложении MRTT. Выбранный аккаунт создаёт и завершает звонки.
+  </div>
+  <a-divider></a-divider>
+  <a-row :gutter="[16,16]" v-if="!vkCreator.creator_account">
     <a-col :xs="24" :md="12">
       <div class="text-muted" style="margin-bottom:8px">Статус</div>
       <a-tag :color="vkCreator.cookies_ok ? 'green' : (vkCreator.cookies_expired ? 'red' : 'orange')">
@@ -21,7 +30,7 @@
       </a-space>
     </a-col>
   </a-row>
-  <a-divider></a-divider>
+  <a-divider v-if="!vkCreator.creator_account"></a-divider>
 
   <div class="text-muted" style="margin-bottom:8px">Звонки</div>
   <a-row :gutter="[8,8]" type="flex" align="middle" style="margin-bottom:12px">
@@ -32,7 +41,7 @@
         option-filter-prop="children"
         placeholder="Выберите пользователя (профиль)"
         style="width:100%"
-        :disabled="!vkCreator.cookies_ok">
+        :disabled="!vkCreator.calls_ok">
         <a-select-option v-for="u in vkCreator.users" :key="u.password_key || u.password" :value="u.password_key || u.password">
           [[ u.comment ? (u.comment + ' — ' + u.password) : u.password ]]
         </a-select-option>
@@ -41,12 +50,13 @@
     <a-col :xs="24" :md="10">
       <a-button type="primary" icon="phone"
         :loading="vkCreator.creatingCall"
-        :disabled="!vkCreator.cookies_ok || !vkCreator.selectedUser"
+        :disabled="!vkCreator.calls_ok || !vkCreator.selectedUser"
         @click="createVkCallForUser">Создать звонок</a-button>
       <a-button icon="reload" style="margin-left:8px" :loading="vkCreator.sessionsLoading" @click="refreshVkSessions"></a-button>
     </a-col>
   </a-row>
-  <div v-if="vkCreator.cookies_expired" class="text-muted" style="font-size:12px;margin-bottom:12px;color:#ff4d4f">
+  <div v-if="vkCreator.creator_account"></div>
+  <div v-else-if="vkCreator.cookies_expired" class="text-muted" style="font-size:12px;margin-bottom:12px;color:#ff4d4f">
     Cookies устарели — обновите remixsid, затем создавайте звонки.
   </div>
   <div v-else-if="!vkCreator.cookies_ok" class="text-muted" style="font-size:12px;margin-bottom:12px">

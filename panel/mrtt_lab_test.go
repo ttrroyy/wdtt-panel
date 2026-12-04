@@ -1,7 +1,9 @@
 package panel
 
 import (
-	"net/url"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -49,30 +51,43 @@ func TestMRTTRecordProvider(t *testing.T) {
 	}
 }
 
-func TestRewriteMaxHTML(t *testing.T) {
-	in := `<html><head><link href="/_app/immutable/x.js"><link href="https://st.max.ru"></head><script>base: "",import("/_app/immutable/entry/start.js")</script>`
-	out := rewriteMaxHTML(in, "/p/panel/max/login")
-	for _, want := range []string{`href="/p/panel/max/login/_app/immutable/x.js"`, `href="https://st.max.ru"`, `base: "/p/panel/max/login"`, `import("/p/panel/max/login/_app/`, `window.WebSocket=S`} {
-		if !strings.Contains(out, want) {
-			t.Fatal(want, out)
+
+func TestVKTokenFromPastedAddress(t *testing.T) {
+	token := "vk1.a.AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"
+	for _, pasted := range []string{
+		"https://oauth.vk.com/blank.html#access_token=" + token + "&expires_in=0&user_id=1",
+		"  oauth.vk.com/blank.html#access_token=" + token + "&user_id=1 ",
+		token,
+	} {
+		if got := vkTokenFromPaste(pasted); got != token {
+			t.Fatalf("%q -> %q", pasted, got)
+		}
+	}
+	for _, bad := range []string{"https://evil.example/blank.html#access_token=" + token, "short", "with space " + token} {
+		if got := vkTokenFromPaste(bad); got != "" {
+			t.Fatalf("%q accepted as %q", bad, got)
 		}
 	}
 }
 
-func TestVKTokenFromURL(t *testing.T) {
-	u, _ := url.Parse("https://oauth.vk.com/blank.html#access_token=abc&expires_in=0&user_id=1")
-	if vkTokenFromURL(u) != "abc" {
-		t.Fatal("token not read")
+func TestVKTokenIsCheckedByItsCallToken(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if r.Form.Get("access_token") == "good-token-1234567890" {
+			fmt.Fprint(w, `{"response":{"token":"call"}}`)
+			return
+		}
+		fmt.Fprint(w, `{"error":{"error_code":5,"error_msg":"User authorization failed"}}`)
+	}))
+	defer server.Close()
+	previous := vkCallTokenURL
+	vkCallTokenURL = server.URL
+	defer func() { vkCallTokenURL = previous }()
+	if err := vkCheckCallToken("good-token-1234567890"); err != nil {
+		t.Fatal(err)
 	}
-	u, _ = url.Parse("https://evil.example/blank.html#access_token=abc")
-	if vkTokenFromURL(u) != "" {
-		t.Fatal("token taken from a foreign host")
+	if err := vkCheckCallToken("revoked-token-1234567890"); err == nil {
+		t.Fatal("a refused token was accepted")
 	}
 }
 
-func TestMaxVersionFromClientScript(t *testing.T) {
-	m := maxVersionRe.FindSubmatch([]byte("e.env;var Xe=`wss://api.oneme.ru/websocket`,Ze=`26.12.2`,Qe=`23556`"))
-	if m == nil || string(m[1]) != "26.12.2" {
-		t.Fatal("version not found", m)
-	}
-}

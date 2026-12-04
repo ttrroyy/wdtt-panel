@@ -61,7 +61,7 @@ func TestVKCreateCallLink(t *testing.T) {
 	}
 	defer func() { vkHTTPPostDo = oldPost }()
 
-	got, err := vkCreateCallLink("remixsid=test")
+	got, err := vkCreateCallLink("tok")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestVKForceFinishCall(t *testing.T) {
 		return oldPost(u, form, headers)
 	}
 	defer func() { vkHTTPPostDo = oldPost }()
-	if err := vkForceFinishCall("remixsid=test", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"); err != nil {
+	if err := vkForceFinishCall("tok", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -63,9 +63,38 @@ func resolveUserPassword(key string) (string, error) {
 	return "", fmt.Errorf("пользователь не найден")
 }
 
+// vkCreatorToken is what calls are made with: the lab's VK account chosen for the creator
+// (signed in on VK's own page, as in the MRTT app), else the cookies saved by hand.
+func vkCreatorToken() (string, error) {
+	if id := mrttLabLoad().Creator; id != "" {
+		record, err := mrttLabRecord(id)
+		if err != nil {
+			return "", err
+		}
+		return record.Token, nil
+	}
+	if ok, hint, _, _ := vkCookiesStatus(); !ok {
+		return "", fmt.Errorf("%s", hint)
+	}
+	cookieHeader, err := vkCookieHeaderFromStore()
+	if err != nil {
+		return "", err
+	}
+	return vkWebToken(cookieHeader)
+}
+
 func vkCreatorStatus() map[string]interface{} {
 	reconcileUserSessionFields()
 	cookiesOK, cookieHint, cookiesPresent, cookiesExpired := vkCookiesStatus()
+	creator := mrttLabLoad().Creator
+	var labVK []map[string]string
+	if accounts, err := mrttAccounts(false); err == nil {
+		for _, account := range accounts {
+			if account.Provider == "vk" {
+				labVK = append(labVK, map[string]string{"id": account.ID, "label": account.Label})
+			}
+		}
+	}
 	sessions, _ := listVKCreatorSessions()
 	active := make([]map[string]interface{}, 0, len(sessions))
 	for _, s := range sessions {
@@ -102,6 +131,9 @@ func vkCreatorStatus() map[string]interface{} {
 		})
 	}
 	return map[string]interface{}{
+		"creator_account": creator,
+		"lab_vk":          labVK,
+		"calls_ok":        cookiesOK || creator != "",
 		"cookies_ok":      cookiesOK,
 		"cookies_present": cookiesPresent,
 		"cookies_expired": cookiesExpired,
@@ -138,7 +170,7 @@ func vkCookiesLiveValid(cookieHeader string) error {
 func vkCookiesStatus() (ok bool, hint string, present bool, expired bool) {
 	data, err := loadVKCookiesFromStore()
 	if err != nil || len(data) == 0 {
-		return false, "Войдите в VK через кнопку ниже или загрузите cookies вручную.", false, false
+		return false, "Выберите аккаунт VK из лаборатории аккаунтов или загрузите cookies вручную.", false, false
 	}
 	if err := validateVKCookiesJSON(data); err != nil {
 		return false, err.Error(), false, false
@@ -256,10 +288,7 @@ func createVKCall(password string) (joinLink, hash string, sess vkCreatorSession
 	vkCreatorMu.Lock()
 	defer vkCreatorMu.Unlock()
 
-	if ok, hint, _, _ := vkCookiesStatus(); !ok {
-		return "", "", sess, fmt.Errorf("%s", hint)
-	}
-	cookieHeader, err := vkCookieHeaderFromStore()
+	token, err := vkCreatorToken()
 	if err != nil {
 		return "", "", sess, err
 	}
@@ -275,7 +304,7 @@ func createVKCall(password string) (joinLink, hash string, sess vkCreatorSession
 		}
 	}
 
-	created, err := vkCreateCallLink(cookieHeader)
+	created, err := vkCreateCallLink(token)
 	if err != nil {
 		return "", "", sess, err
 	}
@@ -304,13 +333,13 @@ func stopVKCreatorSession(password, callID string) error {
 	return stopVKCreatorSessionLocked(password, callID)
 }
 
-func finishVKCalls(cookieHeader string, sessions []vkCreatorSession) error {
+func finishVKCalls(token string, sessions []vkCreatorSession) error {
 	var firstErr error
 	for _, s := range sessions {
 		if !paneldb.ValidVKCallID(s.CallID) {
 			continue
 		}
-		if err := vkForceFinishCall(cookieHeader, s.CallID); err != nil && firstErr == nil {
+		if err := vkForceFinishCall(token, s.CallID); err != nil && firstErr == nil {
 			firstErr = fmt.Errorf("завершить звонок %s: %w", s.VkHash, err)
 		}
 	}
@@ -343,12 +372,12 @@ func stopVKCreatorSessionLocked(password, callID string) error {
 		}
 	}
 	if needFinish {
-		cookieHeader, err := vkCookieHeaderFromStore()
+		token, err := vkCreatorToken()
 		if err != nil {
 			return err
 		}
 		// Best-effort: уже завершённый звонок → VK API 8 Invalid request — всё равно снимаем.
-		_ = finishVKCalls(cookieHeader, toFinish)
+		_ = finishVKCalls(token, toFinish)
 	}
 	// finishing → status один раз покажет «завершается» и снимет строку.
 	if callID != "" {

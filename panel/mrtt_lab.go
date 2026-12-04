@@ -39,7 +39,6 @@ var (
 	mrttAccountIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 	mrttGroupIDRe   = regexp.MustCompile(`^-?[0-9]{1,63}$`)
 	mrttConvIDRe    = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
-	vkGrantFormRe   = regexp.MustCompile(`(?is)<form[^>]+action="([^"]*grant_access[^"]*)"`)
 )
 
 type mrttAccount struct {
@@ -94,6 +93,8 @@ type mrttInboundLab struct {
 type mrttLabConfig struct {
 	Inbounds map[string]mrttInboundLab   `json:"inbounds"`
 	Users    map[string]map[string]string `json:"users"`
+	// The VK account the call creator in Settings works through.
+	Creator string `json:"creator,omitempty"`
 }
 
 var (
@@ -199,6 +200,21 @@ func mrttAccounts(withRecords bool) ([]mrttAccount, error) {
 		result = append(result, a)
 	}
 	return result, rows.Err()
+}
+
+func mrttLabRecord(id string) (mrttRecord, error) {
+	var record mrttRecord
+	accounts, err := mrttAccounts(true)
+	if err != nil {
+		return record, err
+	}
+	for _, account := range accounts {
+		if account.ID == id {
+			err = json.Unmarshal(account.Record, &record)
+			return record, err
+		}
+	}
+	return record, fmt.Errorf("аккаунт %s удалён из лаборатории аккаунтов", id)
 }
 
 func mrttSaveAccount(id, label string, record mrttRecord) (string, error) {
@@ -492,67 +508,56 @@ func startMRTTLabLoop() {
 }
 
 // The VK token MRTT uses (client 6287487, scope messages), taken with the admin's VK login session.
-func vkMessagesToken(client *http.Client) (string, error) {
-	noRedirect := *client
-	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	target := "https://oauth.vk.com/authorize?" + url.Values{
-		"client_id": {"6287487"}, "display": {"mobile"}, "redirect_uri": {"https://oauth.vk.com/blank.html"},
-		"response_type": {"token"}, "scope": {"messages"}, "state": {"mrtt"}, "v": {vkOAuthAPIVersion},
-	}.Encode()
-	method, form := http.MethodGet, ""
-	for i := 0; i < 12; i++ {
-		req, err := http.NewRequest(method, target, strings.NewReader(form))
-		if err != nil {
-			return "", err
+// vkCallTokenURL is where the MRTT server asks VK for the account's call token.
+var vkCallTokenURL = "https://api.vk.ru/method/messages.getCallToken?v=5.285&client_id=6287487"
+
+var vkTokenRe = regexp.MustCompile(`^[A-Za-z0-9._-]{16,}$`)
+
+// vkTokenFromPaste takes the token from the address the VK sign-in window ends on
+// (oauth.vk.com/blank.html#access_token=…), or the token itself.
+func vkTokenFromPaste(text string) string {
+	text = strings.TrimSpace(text)
+	if strings.Contains(text, "access_token=") {
+		if !strings.Contains(text, "://") {
+			text = "https://" + text
 		}
-		if method == http.MethodPost {
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		u, err := url.Parse(text)
+		if err != nil || u.Host != "oauth.vk.com" || u.Path != "/blank.html" {
+			return ""
 		}
-		vkSetBrowserHeaders(req, "https://oauth.vk.com/")
-		resp, err := noRedirect.Do(req)
-		if err != nil {
-			return "", err
-		}
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-		resp.Body.Close()
-		location := resp.Header.Get("Location")
-		if location != "" {
-			next, err := resp.Request.URL.Parse(location)
-			if err != nil {
-				return "", err
-			}
-			if token := vkTokenFromURL(next); token != "" {
-				return token, nil
-			}
-			if strings.Contains(next.Fragment, "error") || next.Query().Get("error") != "" {
-				return "", errors.New("VK отказал в доступе: " + next.Query().Get("error_description") + next.Fragment)
-			}
-			target, method, form = next.String(), http.MethodGet, ""
-			continue
-		}
-		// First use of the app: VK asks to allow access; the form grants it.
-		if m := vkGrantFormRe.FindSubmatch(body); m != nil {
-			next, err := resp.Request.URL.Parse(strings.ReplaceAll(string(m[1]), "&amp;", "&"))
-			if err != nil {
-				return "", err
-			}
-			target, method, form = next.String(), http.MethodPost, ""
-			continue
-		}
-		if strings.Contains(string(body), "act=login") || strings.Contains(string(body), "name=\"pass\"") {
-			return "", errors.New("сессия VK не активна: войдите в VK заново")
-		}
-		return "", fmt.Errorf("VK не выдал токен (HTTP %d)", resp.StatusCode)
+		values, _ := url.ParseQuery(u.Fragment)
+		text = values.Get("access_token")
 	}
-	return "", errors.New("VK не выдал токен: слишком много перенаправлений")
+	if len(text) > 4096 || !vkTokenRe.MatchString(text) {
+		return ""
+	}
+	return text
 }
 
-func vkTokenFromURL(u *url.URL) string {
-	values, _ := url.ParseQuery(u.Fragment)
-	if token := values.Get("access_token"); token != "" && u.Host == "oauth.vk.com" && u.Path == "/blank.html" {
-		return token
+// vkCheckCallToken asks VK for a call token, as the MRTT server does with the account before each call.
+func vkCheckCallToken(token string) error {
+	client := &http.Client{Timeout: 15 * time.Second}
+	resp, err := client.PostForm(vkCallTokenURL, url.Values{"access_token": {token}})
+	if err != nil {
+		return errors.New("VK недоступен: " + err.Error())
 	}
-	return ""
+	defer resp.Body.Close()
+	var out struct {
+		Response struct {
+			Token string `json:"token"`
+		} `json:"response"`
+		Error struct {
+			Code int    `json:"error_code"`
+			Msg  string `json:"error_msg"`
+		} `json:"error"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out) != nil {
+		return errors.New("VK вернул непонятный ответ")
+	}
+	if out.Response.Token == "" {
+		return fmt.Errorf("VK не принял токен (код %d: %s). Войдите в окне VK заново", out.Error.Code, out.Error.Msg)
+	}
+	return nil
 }
 
 // Accounts of a standalone MRTT on this VPS: /etc/mrtt/max-accounts/<id>.enc under /etc/mrtt/max.key.
@@ -591,11 +596,7 @@ func mrttStandaloneAccounts(dir string) (map[string]mrttRecord, error) {
 }
 
 func (a *App) handleMRTTLab(w http.ResponseWriter, r *http.Request) {
-	// requireAuthCSRF has checked the session or the API key; VK login state belongs to the session user.
-	user := "api"
-	if sess := a.parseSession(r); sess != nil {
-		user = sess.User
-	}
+	// requireAuthCSRF has checked the session or the API key.
 	if r.Method == http.MethodGet {
 		a.mrttLabState(w)
 		return
@@ -616,6 +617,7 @@ func (a *App) handleMRTTLab(w http.ResponseWriter, r *http.Request) {
 		SubID    string          `json:"sub_id"`
 		VK       string          `json:"vk"`
 		MAX      string          `json:"max"`
+		Text     string          `json:"text"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		jsonError(w, "Некорректный запрос", http.StatusBadRequest)
@@ -624,51 +626,22 @@ func (a *App) handleMRTTLab(w http.ResponseWriter, r *http.Request) {
 	in.ID = strings.TrimSpace(in.ID)
 	var err error
 	switch in.Op {
-	case "vk-login":
-		// The lab's own VK login: unlike /vk/auth/login it does not replace the call creator's cookies.
-		var login vkPasswordLoginInput
-		if err = json.Unmarshal(in.Record, &login); err != nil {
-			err = errors.New("некорректные данные входа VK")
+	case "vk-token":
+		// The MRTT app's VK binding: the token of client 6287487 with access to messages, and a device of its own.
+		token := vkTokenFromPaste(in.Text)
+		if token == "" {
+			err = errors.New("вставьте адрес из окна VK: он начинается с https://oauth.vk.com/blank.html#access_token=")
 			break
 		}
-		st, e := getVKLoginState(user)
-		if e != nil {
-			err = e
-			break
-		}
-		out, e := vkPasswordLogin(st, login)
-		if e != nil {
-			err = e
-			break
-		}
-		jsonOK(w, out)
-		return
-	case "vk-status":
-		jsonOK(w, vkAuthStatus(user))
-		return
-	case "vk-reset":
-		clearVKLoginState(user)
-		jsonOK(w, vkAuthStatus(user))
-		return
-	case "vk-add":
-		st, e := getVKLoginState(user)
-		if e != nil || !vkJarHasRemixsid(st.jar) {
-			err = errors.New("сначала войдите в VK")
-			break
-		}
-		var token string
-		if token, err = vkMessagesToken(vkLoginHTTPClient(st.jar)); err != nil {
+		if err = vkCheckCallToken(token); err != nil {
 			break
 		}
 		device := make([]byte, 16)
 		_, _ = rand.Read(device)
 		device[6], device[8] = device[6]&0x0f|0x40, device[8]&0x3f|0x80
 		id := hex.EncodeToString(device)
-		record := mrttRecord{Transport: "vk", Token: token, DeviceID: id[:8] + "-" + id[8:12] + "-" + id[12:16] + "-" + id[16:20] + "-" + id[20:]}
-		if _, err = mrttSaveAccount(in.ID, in.Label, record); err == nil {
-			// The next VK account starts from a clean login.
-			clearVKLoginState(user)
-		}
+		_, err = mrttSaveAccount(in.ID, in.Label, mrttRecord{Transport: "vk", Token: token,
+			DeviceID: id[:8] + "-" + id[8:12] + "-" + id[12:16] + "-" + id[16:20] + "-" + id[20:]})
 	case "import":
 		var record mrttRecord
 		if err = json.Unmarshal(in.Record, &record); err != nil {
@@ -700,6 +673,9 @@ func (a *App) handleMRTTLab(w http.ResponseWriter, r *http.Request) {
 				inbound.Accounts = mrttWithout(inbound.Accounts, in.ID)
 				cfg.Inbounds[key] = inbound
 			}
+			if cfg.Creator == in.ID {
+				cfg.Creator = ""
+			}
 			for sub, choice := range cfg.Users {
 				for provider, id := range choice {
 					if id == in.ID {
@@ -716,6 +692,16 @@ func (a *App) handleMRTTLab(w http.ResponseWriter, r *http.Request) {
 		err = mrttLabSetInbound(in.Key, in.Accounts, in.Provider)
 	case "user":
 		err = mrttLabSetUser(in.SubID, in.VK, in.MAX)
+	case "creator":
+		cfg := mrttLabLoad()
+		if in.ID != "" {
+			if record, e := mrttLabRecord(in.ID); e != nil || record.Transport != "vk" {
+				err = errors.New("для звонков нужен аккаунт VK из лаборатории")
+				break
+			}
+		}
+		cfg.Creator = in.ID
+		err = mrttLabStore(cfg)
 	case "sync":
 		if errs := mrttLabSync(r.Context(), true); len(errs) > 0 {
 			var parts []string

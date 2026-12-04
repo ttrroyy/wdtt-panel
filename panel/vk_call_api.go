@@ -139,12 +139,8 @@ type vkCallCreateResult struct {
 	JoinLink string
 }
 
-func vkCreateCallLink(cookieHeader string) (vkCallCreateResult, error) {
+func vkCreateCallLink(token string) (vkCallCreateResult, error) {
 	var out vkCallCreateResult
-	token, err := vkWebToken(cookieHeader)
-	if err != nil {
-		return out, err
-	}
 	peerID, err := vkCurrentUserID(token)
 	if err != nil {
 		return out, err
@@ -178,14 +174,10 @@ func vkCreateCallLink(cookieHeader string) (vkCallCreateResult, error) {
 	return out, nil
 }
 
-func vkForceFinishCall(cookieHeader, callID string) error {
+func vkForceFinishCall(token, callID string) error {
 	callID = strings.TrimSpace(callID)
 	if callID == "" {
 		return fmt.Errorf("call_id пуст")
-	}
-	token, err := vkWebToken(cookieHeader)
-	if err != nil {
-		return err
 	}
 	body, err := vkHTTPPost("https://api."+vkCallWebHost+"/method/calls.forceFinish",
 		url.Values{"v": {vkCallAPIVersion}, "call_id": {callID}},
