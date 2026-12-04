@@ -31,7 +31,7 @@ const (
 // A phone-sized page drawn at twice its size, so the picture stays sharp on any screen.
 var labMetrics = map[string]any{"width": labBrowserWidth, "height": labBrowserHeight, "deviceScaleFactor": 2, "mobile": false}
 
-var labScreencast = map[string]any{"format": "jpeg", "quality": 30, "maxWidth": labBrowserWidth, "maxHeight": labBrowserHeight}
+var labScreencast = map[string]any{"format": "jpeg", "quality": 70, "maxWidth": 2 * labBrowserWidth, "maxHeight": 2 * labBrowserHeight}
 
 var labBrowserPaths = []string{"/usr/bin/chromium-headless-shell", "/usr/lib/chromium/chromium-headless-shell",
 	"/usr/local/lib/wdtt/chrome-headless-shell/chrome-headless-shell", "/usr/bin/chromium", "/usr/bin/google-chrome"}
@@ -61,8 +61,6 @@ type labBrowser struct {
 	frame    []byte
 	frameSeq int
 	changed  chan struct{}
-	cast     []byte
-	dirty    chan struct{}
 	status   string
 	done     bool
 	failure  string
@@ -119,7 +117,7 @@ func startLabBrowser(provider, id, label string, dark bool) (*labBrowser, error)
 	}
 	cmd := exec.Command(path, "--headless", "--remote-debugging-pipe", "--user-data-dir="+dir, "--no-sandbox",
 		"--disable-gpu", "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check", "--mute-audio",
-		"--hide-scrollbars", "--lang=ru-RU", "--disable-features=Translate,MediaRouter",
+		"--hide-scrollbars", "--lang=ru-RU", "--force-device-scale-factor=2", "--disable-features=Translate,MediaRouter",
 		fmt.Sprintf("--window-size=%d,%d", 2*labBrowserWidth, 2*labBrowserHeight), "about:blank")
 	// Chrome reads commands on fd 3 and writes replies on fd 4.
 	cmd.ExtraFiles = []*os.File{commands, events}
@@ -133,7 +131,7 @@ func startLabBrowser(provider, id, label string, dark bool) (*labBrowser, error)
 	commands.Close()
 	events.Close()
 	b := &labBrowser{cmd: cmd, dir: dir, pipe: chromeIn, waiters: map[int]chan cdpMessage{}, provider: provider, id: id,
-		label: label, changed: make(chan struct{}), dirty: make(chan struct{}, 1), status: "Открываем страницу…", used: time.Now(), stopped: make(chan struct{})}
+		label: label, changed: make(chan struct{}), status: "Открываем страницу…", used: time.Now(), stopped: make(chan struct{})}
 	go b.read(chromeOut)
 	go func() { _ = cmd.Wait(); b.stop() }()
 	if err := b.open(dark); err != nil {
@@ -142,7 +140,6 @@ func startLabBrowser(provider, id, label string, dark bool) (*labBrowser, error)
 	}
 	labBrowserCur = b
 	go b.watch()
-	go b.capture()
 	return b, nil
 }
 
@@ -238,20 +235,16 @@ func (b *labBrowser) read(pipe *os.File) {
 			}
 			if json.Unmarshal(msg.Params, &frame) == nil {
 				if data, err := base64.StdEncoding.DecodeString(frame.Data); err == nil {
-					// The cast only says the page changed: its frames come cropped or at half size in headless Chrome.
-					if !bytes.Equal(data, b.cast) {
-						b.cast = data
-						select {
-						case b.dirty <- struct{}{}:
-						default:
-						}
+					// Pages like MAX repaint all the time with the same picture: only a new one goes out.
+					b.mu.Lock()
+					if !bytes.Equal(data, b.frame) {
+						b.frame, b.frameSeq = data, b.frameSeq+1
+						close(b.changed)
+						b.changed = make(chan struct{})
 					}
+					b.mu.Unlock()
 				}
-				// Chrome paints the next frame only after the ack: a late ack caps the stream near 10 frames a second,
-				// as pages like MAX repaint all the time and would flood a slow link and delay clicks.
-				time.AfterFunc(100*time.Millisecond, func() {
-					b.call(true, "Page.screencastFrameAck", map[string]any{"sessionId": frame.SessionID})
-				})
+				go b.call(true, "Page.screencastFrameAck", map[string]any{"sessionId": frame.SessionID})
 			}
 		}
 	}
@@ -336,33 +329,6 @@ func (b *labBrowser) stop() {
 	os.RemoveAll(b.dir)
 }
 
-// capture takes a full-size picture whenever the page changes, at most about ten a second.
-func (b *labBrowser) capture() {
-	for {
-		select {
-		case <-b.stopped:
-			return
-		case <-b.dirty:
-		}
-		raw, err := b.call(true, "Page.captureScreenshot", map[string]any{"format": "jpeg", "quality": 80})
-		var shot struct {
-			Data string `json:"data"`
-		}
-		if err == nil && json.Unmarshal(raw, &shot) == nil {
-			if data, err := base64.StdEncoding.DecodeString(shot.Data); err == nil {
-				b.mu.Lock()
-				if !bytes.Equal(data, b.frame) {
-					b.frame, b.frameSeq = data, b.frameSeq+1
-					close(b.changed)
-					b.changed = make(chan struct{})
-				}
-				b.mu.Unlock()
-			}
-		}
-		time.Sleep(80 * time.Millisecond)
-	}
-}
-
 // watch reads the page as the MRTT app reads its WebView, until the account is saved or the window is left idle.
 func (b *labBrowser) watch() {
 	b.setStatus(map[string]string{"vk": "Войдите в VK и разрешите доступ.", "max": "Войдите в MAX по номеру или QR-коду."}[b.provider], false, "")
@@ -383,8 +349,8 @@ func (b *labBrowser) watch() {
 			b.stop()
 			return
 		}
-		// A move to another site swaps the page's process and loses the page size: set it again and restart the capture.
-		if now, _ := b.evaluate("location.host"); now != host {
+		// A navigation can swap the page's process and lose the page size: set it again and restart the capture.
+		if now, _ := b.evaluate("location.href"); now != host {
 			if host != "" {
 				b.call(true, "Emulation.setDeviceMetricsOverride", labMetrics)
 				b.call(true, "Page.stopScreencast", nil)
@@ -625,21 +591,36 @@ func (b *labBrowser) stream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "multipart/x-mixed-replace; boundary=frame")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Accel-Buffering", "no")
+	// Each picture ends with the next boundary: browsers show a part only once they see where it ends,
+	// so without it the last picture would wait for the next change.
+	fmt.Fprint(w, "--frame\r\n")
 	seen := 0
+	var sent time.Time
 	for {
+		// About 12 pictures a second: smooth to the eye, light enough for a slow link; the latest one always goes.
+		if wait := 80*time.Millisecond - time.Since(sent); wait > 0 {
+			select {
+			case <-time.After(wait):
+			case <-b.stopped:
+				return
+			case <-r.Context().Done():
+				return
+			}
+		}
 		b.mu.Lock()
 		changed, frame, current := b.changed, b.frame, b.frameSeq
 		b.mu.Unlock()
 		if current > seen && frame != nil {
 			seen = current
-			if _, err := fmt.Fprintf(w, "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n", len(frame)); err != nil {
+			if _, err := fmt.Fprintf(w, "Content-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n", len(frame)); err != nil {
 				return
 			}
 			if _, err := w.Write(frame); err != nil {
 				return
 			}
-			fmt.Fprint(w, "\r\n")
+			fmt.Fprint(w, "\r\n--frame\r\n")
 			flusher.Flush()
+			sent = time.Now()
 		}
 		select {
 		case <-changed:
