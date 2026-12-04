@@ -1,15 +1,35 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
+
+	"github.com/ildarmaga/wdtt/pkg/sharelink"
 
 	"wdtt-panel"
 	"wdtt-server"
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "mrtt-link" {
+		// Runtime helper: stdin {key: connect fields}, stdout {key: mrtt:// link}.
+		var input map[string]map[string]string
+		if err := json.NewDecoder(os.Stdin).Decode(&input); err != nil {
+			log.Fatalf("mrtt-link: %v", err)
+		}
+		output := make(map[string]string, len(input))
+		for key, fields := range input {
+			link, err := sharelink.MRTTLink(fields)
+			if err != nil {
+				log.Fatalf("mrtt-link: %v", err)
+			}
+			output[key] = link
+		}
+		json.NewEncoder(os.Stdout).Encode(output)
+		return
+	}
 	noPanel := false
 	panelOnly := false
 	initPanel := false

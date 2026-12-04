@@ -1,7 +1,7 @@
 {
   "qwdtt": {
     "repo": "SpaceNeuroX/proxy-turn-vk-android",
-    "revision": "7345d56543fc6c071f799b40f8819c4d61dbc789",
+    "revision": "5964f7f3524aa40accdb771ccab51f0aa1e41a6b",
     "pool": 67
   },
   "wdtt-plus": {
@@ -21,12 +21,12 @@
   },
   "freeturn": {
     "repo": "hackdiaz-dev/free-turn-proxy",
-    "revision": "11f81346cb398b157975107872aad5d6a4143149",
+    "revision": "ece7da66058b07a11b8c945a1aa80c6368ec27ac",
     "pool": 72
   },
   "mrtt": {
     "repo": "ttrroyy/MRTT",
-    "revision": "17259c200887262fd531b8c2790920f49e1178d2",
+    "revision": "1e4852562b75ff60855670162aaa8dba34a0af27",
     "pool": 75
   },
   "csqtt-2.5.3-community": {
@@ -44,5 +44,10 @@
         "sha256": "da8ddab2b2d830cb8411c55910b30affab6696a47b4971cae7400cb4d0f790e5"
       }
     }
+  },
+  "mdtt": {
+    "repo": "ttrroyy/MRTT",
+    "revision": "1e4852562b75ff60855670162aaa8dba34a0af27",
+    "pool": 75
   }
 }

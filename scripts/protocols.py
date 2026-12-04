@@ -21,6 +21,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import edge_protocols as edge
+import mrtt_runtime as mrtt
 import preflight
 
 ROOT = Path(os.environ.get('WDTT_PROTOCOL_DIR', '/etc/wdtt/protocols'))
@@ -31,13 +32,14 @@ PROFILES = {
     'wdtt-plus': {'name': 'WDTT Plus', 'port': 56200, 'pool': 68, 'index': 2, 'ifaces': ['wdtt0']},
     'csqtt-2.1.9': {'name': 'CSQTT 2.1.9', 'port': 56300, 'pool': 69, 'index': 3, 'ifaces': ['csqtt1']},
     'csqtt-2.5.0': {'name': 'CSQTT 2.5.0', 'port': 56400, 'pool': 71, 'index': 4, 'ifaces': ['csqtt1']},
-    'mrtt': {'name':'MRTT 1.0','port':56800,'pool':75,'subnet':'10.75.67.0/24','max_users':248,'index':7,'ifaces':['mrtt1']},
+    'mrtt': {'name':'MRTT','port':56800,'pool':75,'index':7,'ifaces':['mrtt1']},
     'freeturn': {'name': 'FreeTurn', 'port': 56500, 'pool': 72, 'index': 5, 'ifaces': ['ftwg0']},
     'csqtt-2.5.3-community': {'name':'CSQTT 2.5.3 (community)','port':56700,'pool':74,'prefix':24,'max_users':248,'index':6,'ifaces':['csqtt1']},
 }
 
 PROFILES.update(edge.catalog(ROOT))
 edge.configure(globals())
+mrtt.configure(globals())
 
 
 def run(*args, check=True, input=None):
@@ -97,6 +99,7 @@ def protocol_config(name,cfg=None):
                 max_users=original.get('max_users',65023),max_workers_per_access=0,max_handshakes=32,handshake_rate=24,
                 max_client_mbps=0,wg_backend='userspace',fec='safe',secure_cookie=False,
                 mtu=1300 if name=='csqtt-2.1.9' else 1500 if name=='csqtt-2.5.0' else 1280,obf_profile='rtpopus3',obf_timing_ms=0,debug=False)
+    if name=='mrtt':values.update(mdtt_domain='',mdtt_ns='',binding_port=mrtt.BINDING_PORT)
     values.update(cfg)
     return values
 
@@ -119,6 +122,10 @@ def published_ports(name,cfg=None):
         if values['direct_enabled']:ports.append(values['direct_port'])
         if values['raw_enabled']:ports.append(values['raw_port'])
     return ports
+
+
+def published_tcp_ports(name):
+    return [mrtt.BINDING_PORT] if name=='mrtt' else []
 
 
 def validate_profile_ports(name,cfg,previous=None):
@@ -167,7 +174,11 @@ def settings_sections(name):
         common.append(number('mtu','MTU',1280,1280,1280,readonly=True,help=original))
         advanced=[number('max_users','Лимит пользователей',65023,1,65023),number('max_workers_per_access','DTLS-воркеров на доступ',0,0,128,help='0 — без ограничения.'),number('max_handshakes','Одновременных handshake',32,1,256),number('handshake_rate','Handshake в секунду',24,1,1000),number('max_client_mbps','Мбит/с на доступ',0,0,1000,help='Общий серверный лимит; 0 — безлимит.'),field('wg_backend','WireGuard backend','select','userspace',options=['auto','kernel','userspace'])]
     elif name=='mrtt':
-        advanced=[number('max_users','Лимит пользователей',248,248,248,readonly=True,help=original)]
+        sections.append({'title':'Серверная привязка VK / MAX','fields':[
+            number('binding_port','TCP-порт выдачи TURN',mrtt.BINDING_PORT,mrtt.BINDING_PORT,mrtt.BINDING_PORT,readonly=True,help='Клиент MRTT обращается к этому порту адреса из ссылки. Аккаунты назначаются в Лаборатории аккаунтов.'),
+            field('mdtt_domain','Домен MDTT',help='DNS-туннель, через который клиент получает TURN, когда VPS недоступна напрямую. Без него серверная привязка в приложении не включается. NS-запись домена должна указывать на NS-имя ниже. Пусто — выключено.'),
+            field('mdtt_ns','NS-имя MDTT',help='Имя с A-записью на эту VPS. Пусто — NS-имя DNS-зоны установки.')]})
+        advanced=[number('max_users','Лимит пользователей',65023,65023,65023,readonly=True,help='Подсеть /16.')]
     elif name.startswith('csqtt'):
         common.append(number('mtu','MTU TUN',1300 if name=='csqtt-2.1.9' else 1500,0,1500,readonly=True,help=original))
         advanced=[field('secure_cookie','Secure cookie','switch',False,help='Cookie служебного HTTPS API.')]
@@ -244,6 +255,9 @@ def net_up(name):
     for port in ports:
         ipt('nat','PREROUTING','-m','addrtype','--dst-type','LOCAL','-p','udp','--dport',str(port),'-j','DNAT','--to-destination',f'{ns_ip}:{port}')
         ipt('filter','FORWARD','-o',host,'-p','udp','-d',ns_ip,'--dport',str(port),'-j','ACCEPT')
+    for port in published_tcp_ports(name):
+        ipt('nat','PREROUTING','-m','addrtype','--dst-type','LOCAL','-p','tcp','--dport',str(port),'-j','DNAT','--to-destination',f'{ns_ip}:{port}')
+        ipt('filter','FORWARD','-o',host,'-p','tcp','-d',ns_ip,'--dport',str(port),'-j','ACCEPT')
 
 
 def net_down(name):
@@ -294,8 +308,11 @@ def serve(name):
             atomic(d/'passwords.json',{'main_password':cfg['secret'],'dns':'1.1.1.1','max_passwords':65023,
                                      'default_ports':f'{port},{cfg["wg_port"]},{cfg["client_port"]}','public_ip':cfg['host'],'passwords':{},'devices':{}})
     elif name=='mrtt':
-        args=[BIN/name,'--listen',f'{cfg["listen_host"]}:{port}','--web-port',str(port+2),'--config-dir',d]
-        env.update(MRTT_MAIN_PASSWORD=cfg['secret'],MRTT_PUBLIC_IP=cfg['host'])
+        mrtt.prepare()
+        args=[BIN/name,'--listen',f'{cfg["listen_host"]}:{port}','--config-dir',d,'--password-file',d/'owner-password',
+              '--instance','wdtt','--no-nat','--iface','mrtt1','--tun-addr','10.75.0.1/16',
+              '--admin-listen',f'0.0.0.0:{mrtt.BINDING_PORT}','--admin-token-file',d/'admin-token','--admin-cert',d/'web_cert.pem','--admin-key',d/'web_key.pem',
+              *mrtt.server_args()]
     elif name.startswith('csqtt'):
         args=[BIN/name,'--listen',f'{cfg["listen_host"]}:{port}','--web-port',str(port+2),'--config-dir',d]
         if name=='csqtt-2.5.3-community':args+=['--instance','wdtt-community','--iface','csqtt1','--tun-addr','10.74.0.1/24','--no-nat']
@@ -318,34 +335,30 @@ def serve(name):
     if name=='freeturn' and cfg['debug']:args += ['-debug']
     if cfg.get('dns') and name!='freeturn': args += ['--dns' if name.startswith('csqtt') or name=='mrtt' else '-dns',cfg['dns']]
     child=subprocess.Popen(['ip','netns','exec',namespace(name),*[str(a) for a in args]],env=env)
+    helper=mrtt.mdtt_process(cfg,f'10.253.{p["index"]}.2') if name=='mrtt' else None
     def stop(*_):
         child.terminate()
+        if helper:helper.terminate()
     signal.signal(signal.SIGTERM,stop); signal.signal(signal.SIGINT,stop)
     try:
         rc=child.wait()
     finally:
+        if helper:
+            helper.terminate()
+            try:helper.wait(timeout=5)
+            except subprocess.TimeoutExpired:helper.kill()
         net_down(name)
     return rc
 
 
 def request(name, path, data=None, method=None):
     p=spec(name); cfg=settings(name); host=f'10.253.{p["index"]}.2'
-    if name=='mrtt':
-        # The management API stays on loopback inside the protocol namespace.
-        options={'url':f'http://127.0.0.1:{p["port"]+2}{path}','request':method or ('POST' if data is not None else 'GET')}
-        if data is not None:
-            options.update(header='Content-Type: application/json',data=json.dumps(data,ensure_ascii=False))
-        config=''.join(f'{key} = {json.dumps(value,ensure_ascii=False)}\n' for key,value in options.items())
-        body=nsrun(name,'curl','--disable','--silent','--fail','--max-time','5','--noproxy','*','--config','-',input=config)
-        if not body:return {}
-        try:return json.loads(body)
-        except ValueError:return {'message':body}
     headers={'Host':cfg['host']}
-    if name=='qwdtt':
-        # Trust only this instance's generated certificate; the API is namespace-local.
+    if name in ('qwdtt','mrtt'):
+        # Trust only this instance's generated certificate.
         context=ssl.create_default_context(cafile=str(directory(name)/'web_cert.pem'))
         context.check_hostname=False
-        url=f'https://{host}:{p["port"]+4}'
+        url=f'https://{host}:{p["port"]+4 if name=="qwdtt" else mrtt.BINDING_PORT}'
         headers['Authorization']='Bearer '+cfg['admin_token']
         if data is not None:
             data=urllib.parse.urlencode(data).encode(); headers['Content-Type']='application/x-www-form-urlencoded'
@@ -419,21 +432,20 @@ def users(name):
         for row in rows:
             row['ips']=[row['device_ip']] if row.get('device_ip') else []
         return rows
-    if name=='qwdtt':
+    if name in ('qwdtt','mrtt'):
         rows=request(name,'/admin/passwords').get('passwords',[])
         dbpath=directory(name)/'passwords.json'
         devices=json.loads(dbpath.read_text()).get('devices',{}) if dbpath.exists() else {}
         for row in rows:
             row['ips']=[devices[x][key] for x in (row.get('device_ids') or []) if x in devices for key in ('ip','raw_ip') if devices[x].get(key)]
+            if name=='mrtt':row['active_sessions']=row.get('active_devices',0)
         return rows
-    if name.startswith('csqtt') or name=='mrtt':
+    if name.startswith('csqtt'):
         rows=request(name,'/api/clients')
         if isinstance(rows,dict):
             rows=rows.get('clients',[])
         for row in rows:
             row['ips']=[row['ip']] if row.get('ip') else []
-            if name=='mrtt':
-                row['ips']=list(dict.fromkeys(row['ips']+[device['ip'] for device in row.get('devices',[]) if device.get('ip')]))
             row['down_bytes']=row.get('down',0); row['up_bytes']=row.get('up',0)
             row['expires_at']=row.get('expires',0)
         return rows
@@ -485,8 +497,6 @@ def display_users(name):
                                                               **({'dk':row['diag_key']} if row.get('diag_key') else {})})
         elif name=='wdtt-plus':
             row['link']=f'wdtt://{cfg["host"]}:{port}:{cfg["wg_port"]}:{cfg["client_port"]}:{password}:{row.get("vk_hash","")}'
-        elif name=='mrtt':
-            if not row.get('link','').startswith('mrtt://'): raise ValueError('Сервер MRTT не вернул ссылку')
         elif name in ('csqtt-2.5.0','csqtt-2.5.3-community'):
             # Use the original server's encrypted URI, including its original hash encoding.
             if not row.get('link','').startswith('csqtt://'): raise ValueError('Сервер CSQTT не вернул ссылку')
@@ -502,6 +512,10 @@ def display_users(name):
             hashes=[value.strip() for value in meta.get('vk_hash','').split(',') if value.strip()]
             if hashes: payload['vk']=','.join(value if '://' in value else 'https://vk.com/call/join/'+value for value in hashes)
             row['link']='freeturn://'+base64.urlsafe_b64encode(json.dumps(payload,separators=(',',':'),ensure_ascii=False).encode()).decode().rstrip('=')
+    if name=='mrtt' and rows:
+        with locked():
+            owners={password:sub_id for sub_id,bundle in state().get('bundles',{}).items() for member,password in bundle.get('members',{}).items() if member=='mrtt'}
+        mrtt.links(rows,owners)
     return rows
 
 
@@ -520,10 +534,11 @@ def create_user(name, data):
     elif name=='qwdtt':
         row=request(name,'/admin/passwords',{'label':label,'days':days,'vk_hash':vk,'max_devices':int(data.get('max_devices',1)),
                                             'ports':f'{p["port"]},{cfg["wg_port"]},{cfg["client_port"]}'})
-    elif name.startswith('csqtt') or name=='mrtt':
+    elif name=='mrtt':
+        row=request(name,'/admin/passwords',{'label':label,'days':days,'max_devices':mrtt_devices(data.get('max_devices',1))})
+    elif name.startswith('csqtt'):
         payload={'name':label,'days':days,'hash':vk,'local_port':protocol_config(name)['client_port']}
         payload['dtls_port' if name=='csqtt-2.1.9' else 'peer_port']=p['port']
-        if name=='mrtt' and 'max_devices' in data:payload['max_devices']=int(data['max_devices'])
         row=request(name,'/api/clients',payload)
     else:
         private=run('wg','genkey'); public=run('wg','pubkey',input=private+'\n')
@@ -547,13 +562,19 @@ def create_user(name, data):
     return row
 
 
+def mrtt_devices(value):
+    # The panel's 0 means no limit; MRTT spells it -1.
+    value=int(value or 0)
+    return -1 if value<=0 else value
+
+
 def enabled_user(name,password,enabled):
     if edge.is_edge(name):return edge.enabled_user(name,password,enabled)
-    if name=='qwdtt':
+    if name in ('qwdtt','mrtt'):
         request(name,'/admin/passwords/'+('activate' if enabled else 'deactivate'),{'password':password})
     elif name=='wdtt-plus':
         plus('activate' if enabled else 'deactivate','--password',password)
-    elif name.startswith('csqtt') or name=='mrtt':
+    elif name.startswith('csqtt'):
         current=next(x for x in users(name) if x['password']==password)
         if bool(current.get('active',True))!=enabled:
             request(name,'/api/clients/'+urllib.parse.quote(password,safe='')+'/toggle',{},'POST')
@@ -581,9 +602,9 @@ def mutate_user(name, data, delete=False):
     if current is None:
         raise ValueError('Пользователь не найден')
     if delete:
-        if name=='qwdtt': request(name,'/admin/passwords/delete',{'password':password})
+        if name in ('qwdtt','mrtt'): request(name,'/admin/passwords/delete',{'password':password})
         elif name=='wdtt-plus': plus('delete','--password',password)
-        elif name.startswith('csqtt') or name=='mrtt': request(name,'/api/clients/'+urllib.parse.quote(password,safe=''),method='DELETE')
+        elif name.startswith('csqtt'): request(name,'/api/clients/'+urllib.parse.quote(password,safe=''),method='DELETE')
         elif name=='freeturn': nsrun(name,'wg','set','ftwg0','peer',current['public_key'],'remove')
         with locked():
             s=state(); s['users'].get(name,{}).pop(password,None); save(s)
@@ -607,10 +628,13 @@ def mutate_user(name, data, delete=False):
             port=spec(name)['port']; cfg=protocol_config(name)
             plus('update-client','--password',password,'--label',label,'--vk-hash',vk,'--ports',f'{port},{cfg["wg_port"]},{cfg["client_port"]}')
             if 'days' in data: plus('set-expiry','--password',password,'--days',str(days))
-        elif name.startswith('csqtt') or name=='mrtt':
+        elif name=='mrtt':
+            payload={'password':password,'label':label,'days':days}
+            if 'max_devices' in data:payload['max_devices']=mrtt_devices(data['max_devices'])
+            request(name,'/admin/passwords/update',payload)
+        elif name.startswith('csqtt'):
             payload={'name':label,'hash':vk,'days':days,'local_port':protocol_config(name)['client_port']}
             payload['dtls_port' if name=='csqtt-2.1.9' else 'peer_port']=spec(name)['port']
-            if name=='mrtt' and 'max_devices' in data:payload['max_devices']=int(data['max_devices'])
             request(name,'/api/clients/'+urllib.parse.quote(password,safe=''),payload,'POST')
         elif name=='freeturn':
             with locked():
@@ -790,6 +814,7 @@ def profile_update(name,data):
         elif field['type']=='select' and value not in field['options']:raise ValueError('Некорректное значение: '+field['label'])
         cfg[key]=value
     cfg.update(remark=remark,host=host,dns=dns)
+    if name=='mrtt':mrtt.validate_settings(cfg)
     values=protocol_config(name,cfg);old_values=protocol_config(name,previous)
     if values['listen_host'] not in ('0.0.0.0',f'10.253.{spec(name)["index"]}.2'):raise ValueError('Адрес прослушивания: 0.0.0.0 или адрес изолированного сервера')
     validate_profile_ports(name,values,old_values)
@@ -1090,6 +1115,11 @@ def reconcile():
     adopt_legacy_users(rows_by_profile)
     user_options,user_errors=sync_subscription_bundles(rows_by_profile,refreshed_profiles)
     errors.extend(user_errors)
+    if 'mrtt' in refreshed_profiles:
+        try:
+            with locked():bundles=state().get('bundles',{})
+            mrtt.sync_grants(bundles,rows_by_profile.get('mrtt',[]))
+        except Exception as error:errors.append('mrtt: привязка аккаунтов: '+str(error))
     options=[{'tag':'vpn-'+name,'label':spec(name)['name']} for name in rows_by_profile]
     atomic(ROOT/'route-options.json',options+user_options)
     port_signature=json.dumps({name:published_ports(name) for name,present in enabled.items() if present},sort_keys=True)
@@ -1122,6 +1152,7 @@ def api(data):
             bundle['reset_rev']=bundle.get('reset_rev',0)+1
             save(s)
         return {}
+    if operation=='mrtt-lab': return mrtt.apply_lab(data)
     if operation=='create' and data.get('engine') in edge.TYPES:return edge.create(data)
     spec(name)
     if operation=='update' and edge.is_edge(name):return edge.update(name,data)

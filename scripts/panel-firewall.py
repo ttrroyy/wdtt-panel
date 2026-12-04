@@ -48,8 +48,9 @@ def main():
         if not current['profiles'].get(name):continue
         target=tcp_ports if runtime['edge'].is_edge(name) and runtime['edge'].config(name)['engine']=='openflux' else transport_ports
         target[name]=runtime['published_ports'](name)
+        if runtime['published_tcp_ports'](name):tcp_ports[name]=runtime['published_tcp_ports'](name)
     runtime['atomic'](runtime['ROOT']/'public-ports.json',transport_ports)
-    ports=sorted({port for row in transport_ports.values() for port in row})
+    ports=sorted({port for row in transport_ports.values() for port in row}|({53} if runtime['mrtt'].mdtt_active()[0] else set()))
     tcp=sorted({80,443}|ssh_ports()|{port for row in tcp_ports.values() for port in row}|({53} if 53 in ports else set()))
     runtime['atomic'](runtime['ROOT']/'public-tcp-ports.json',tcp_ports)
     for binary, family, icmp in [('iptables', '-4', 'icmp'), ('ip6tables', '-6', 'ipv6-icmp')]:

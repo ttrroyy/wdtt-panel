@@ -7,7 +7,8 @@
             <a-menu :theme="themeSwitcher.currentTheme" mode="inline" :selected-keys="activeTab"
                 @click="({key}) => openLink(key)">
                 <a-menu-item v-for="tab in tabs" :key="tab.key">
-                    <a-icon :type="tab.icon"></a-icon>
+                    <span v-if="tab.svg" class="anticon wdtt-svg-icon" v-html="tab.svg"></span>
+                    <a-icon v-else :type="tab.icon"></a-icon>
                     <span v-text="tab.title"></span>
                 </a-menu-item>
             </a-menu>
@@ -21,7 +22,8 @@
             <a-menu :theme="themeSwitcher.currentTheme" mode="inline" :selected-keys="activeTab"
                 @click="({key}) => openLink(key)">
                 <a-menu-item v-for="tab in tabs" :key="tab.key">
-                    <a-icon :type="tab.icon"></a-icon>
+                    <span v-if="tab.svg" class="anticon wdtt-svg-icon" v-html="tab.svg"></span>
+                    <a-icon v-else :type="tab.icon"></a-icon>
                     <span v-text="tab.title"></span>
                 </a-menu-item>
             </a-menu>
@@ -33,6 +35,7 @@
 {{define "component/wdttSidebar"}}
 <style>
     .ant-sidebar>.ant-layout-sider { height: 100%; }
+    .wdtt-svg-icon svg { width: 1em; height: 1em; vertical-align: -0.125em; }
     .brand-wdtt {
         text-align: center;
         padding: 16px 8px 8px;
@@ -52,6 +55,11 @@
     }
 </style>
 <script>
+    // VK and MAX marks from RawlineMobile (GPL-3.0): https://github.com/ttrroyy/RawlineMobile
+    const WDTT_LAB_ICONS = {
+        max: '<svg viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M12.7,2.2 C17.9,2.2 21.9,6.2 21.9,11.3 C21.9,16.4 17.8,20.4 12.6,20.4 C10.7,20.4 9.2,19.9 7.9,19.1 C7.1,20.3 5.9,21.4 4.5,21.8 C4,21.9 3.7,21.6 3.7,21.1 L3.7,11.3 C3.7,6.2 7.6,2.2 12.7,2.2 Z M12.7,6.7 C10.1,6.7 8.1,8.8 8.1,11.4 L8.1,14.7 C8.1,15.1 8.5,15.3 8.8,15 L9.3,14.6 C10.2,15.5 11.4,16 12.7,16 C15.3,16 17.4,13.9 17.4,11.35 C17.4,8.8 15.3,6.7 12.7,6.7 Z"/></svg>',
+        vk: '<svg viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M2,6L6,6C6.3,11 8,14 9,14L9,6L13,6L13,11C15,10 16,8 17,6L22,6C21,9 19,11 17,12C19,13 21,16 22,18L17,18C16,16 14,14 13,14L13,18L11,18C5,18 2,12 2,6Z"/></svg>',
+    }
     const SIDEBAR_COLLAPSED_KEY = "wdttSidebarCollapsed"
     Vue.component('wdtt-sidebar', {
         data() {
@@ -61,6 +69,7 @@
                     { key: '{{ .base_path }}panel/connections', icon: 'api', title: '{{ i18n "menu.inbounds"}}' },
                     { key: '{{ .base_path }}panel/users', icon: 'team', title: '{{ i18n "menu.users"}}' },
                     { key: '{{ .base_path }}panel/nodes', icon: 'cluster', title: 'Ноды' },
+                    { key: '{{ .base_path }}panel/accounts', svg: WDTT_LAB_ICONS.max, title: 'Лаборатория аккаунтов' },
                     { key: '{{ .base_path }}panel/api-keys', icon: 'key', title: 'API-ключи' },
                     { key: '{{ .base_path }}panel/settings', icon: 'setting', title: '{{ i18n "menu.settings"}}' },
                     { key: '{{ .base_path }}panel/xray', icon: 'tool', title: '{{ i18n "menu.xray"}}' },

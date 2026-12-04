@@ -354,6 +354,9 @@ def routing(rows_by_profile):
     for name in catalog(R['ROOT']):
         if s['profiles'].get(name) and uses_dns(config(name)['engine']):
             cfg=config(name);zones[cfg['zone']]=cfg['ns']
+    # MDTT of the MRTT inbound shares the same authoritative listener.
+    extra_zones,extra_routes=R['mrtt'].dns_entries()
+    zones.update(extra_zones);routes.extend(extra_routes)
     R['atomic'](R['ROOT'].parent/'dns-router.json',dict(zones=[dict(domain=z,ns=ns) for z,ns in zones.items()],routes=routes))
     if zones and R['run']('systemctl','is-active','wdtt-dns.service',check=False)!='active':R['run']('systemctl','enable','--now','wdtt-dns.service')
     return generated,ingress

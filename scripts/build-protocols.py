@@ -29,12 +29,28 @@ def patch(root, name, pool):
     if name == 'freeturn':
         replace(root/'cmd/server/main.go', 'd.StartHotReload(ctx, 10*time.Second)', 'd.StartHotReload(ctx, time.Second)')
         return
+    if name == 'mdtt':
+        return
     if name == 'mrtt':
-        for path in (root/'rust-server').glob('*.rs'):
-            text = path.read_text(encoding='utf-8')
-            text = text.replace('10.66.67.', f'10.{pool}.67.')
-            text = text.replace('[10, 66, 67', f'[10, {pool}, 67').replace('new(10, 66, 67', f'new(10, {pool}, 67')
-            path.write_text(text, encoding='utf-8')
+        # The subnet comes from --tun-addr; the panel needs unlimited configs and passwords without expiry (days 0).
+        p = root/'server/database_bot.go'
+        replace(p, 'maxGeneratedPasswords = 10', 'maxGeneratedPasswords = 65023')
+        p = root/'server/admin_api.go'
+        replace(p, 'days := 30', 'days := 0')
+        text = p.read_text(encoding='utf-8')
+        if text.count('parsed < 1 || parsed > 365') != 2:
+            raise ValueError('Upstream changed: admin_api.go: days validation')
+        text = text.replace('parsed < 1 || parsed > 365', 'parsed < 0 || parsed > 3650')
+        text = text.replace('days must be between 1 and 365', 'days must be between 0 and 3650')
+        for old, new in (('ExpiresAt:  time.Now().Add(time.Duration(days) * 24 * time.Hour).Unix(),', 'ExpiresAt:  protocolExpiry(days),'),
+                         ('entry.ExpiresAt = time.Now().Add(time.Duration(parsed) * 24 * time.Hour).Unix()', 'entry.ExpiresAt = protocolExpiry(parsed)')):
+            if old not in text:
+                raise ValueError(f'Upstream changed: admin_api.go: missing {old!r}')
+            text = text.replace(old, new)
+        text += '\nfunc protocolExpiry(days int) int64 {\n\tif days == 0 {\n\t\treturn 0\n\t}\n\treturn time.Now().Add(time.Duration(days) * 24 * time.Hour).Unix()\n}\n'
+        p.write_text(text, encoding='utf-8')
+        # The panel keeps the MDTT state of the inbound in its own folder.
+        replace(root/'server/turn_binding.go', '"/etc/mdtt/current"', '"/etc/wdtt/protocols/mrtt/mdtt/current"')
         return
     folder = root / ('rust-server' if name.startswith('csqtt') else 'server' if name == 'qwdtt' else '.')
     suffix = '*.rs' if name.startswith('csqtt') else '*.go'
@@ -153,11 +169,14 @@ def build(name, destination, cache):
     os.close(fd)
     staged = Path(filename)
     env = dict(os.environ, CGO_ENABLED='0', GOTOOLCHAIN='auto', CARGO_BUILD_JOBS='1')
-    if name.startswith('csqtt') or name == 'mrtt':
+    if name.startswith('csqtt'):
         target={'x86_64':'x86_64-unknown-linux-gnu','aarch64':'aarch64-unknown-linux-gnu'}[platform.machine()]
         subprocess.run(['cargo', '+1.97.1', 'build', '--release', '--locked', '--target', target, '--manifest-path', str(root/'rust-server/Cargo.toml')], cwd=root/'rust-server', env=env, check=True)
-        executable = 'mrtt' if name == 'mrtt' else 'csqtt'
-        shutil.copy2(root/f'rust-server/target/{target}/release/{executable}', staged)
+        shutil.copy2(root/f'rust-server/target/{target}/release/csqtt', staged)
+    elif name in ('mrtt', 'mdtt'):
+        # MRTT's server and its DNS tunnel MDTT are Go modules of the same tag.
+        folder, package = (root, './server') if name == 'mrtt' else (root/'mdtt', './cmd/server')
+        subprocess.run(['go', 'build', '-mod=readonly', '-trimpath', '-ldflags=-s -w', '-o', str(staged.resolve()), package], cwd=folder, env=env, check=True)
     else:
         package = './server' if name == 'qwdtt' else './cmd/server' if name == 'freeturn' else '.'
         subprocess.run(['go', 'build', '-trimpath', '-o', str(staged.resolve()), package], cwd=root, env=env, check=True)

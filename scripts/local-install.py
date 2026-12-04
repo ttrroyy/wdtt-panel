@@ -58,7 +58,15 @@ def choose():
     if any(name in EXTRA[:-1] for name in selected):
         if not zone and 'WDTT_DNS_ZONE' not in os.environ:zone=ask('Делегированная DNS-зона (пусто — создать DNS-инбаунды позже)')
         if zone and not ns:ns=ask('NS-имя, A-запись которого указывает на VPS')
-    result=dict(protocols=selected,dns_zone=zone,dns_ns=ns,fresh=not (BASE/'panel.db').exists())
+    mdtt=os.environ.get('WDTT_MDTT_DOMAIN',previous.get('mdtt_domain',''))
+    mdtt_ns=os.environ.get('WDTT_MDTT_NS',previous.get('mdtt_ns','') or ns)
+    if 'mrtt' in selected and not mdtt and 'WDTT_MDTT_DOMAIN' not in os.environ:
+        # Optional: without a terminal the domain is set later in the MRTT inbound settings.
+        try:
+            mdtt=ask('Домен MDTT для серверной привязки VK/MAX в MRTT (пусто — указать позже в настройках инбаунда)')
+            if mdtt and not mdtt_ns:mdtt_ns=ask('NS-имя, A-запись которого указывает на VPS')
+        except ValueError:mdtt=''
+    result=dict(protocols=selected,dns_zone=zone,dns_ns=ns,mdtt_domain=mdtt,mdtt_ns=mdtt_ns if mdtt else '',fresh=not (BASE/'panel.db').exists())
     (SELECTION/'install-selection.json').write_text(json.dumps(result))
 
 
@@ -99,6 +107,9 @@ def configure():
     for engine in selected['protocols']:
         if engine in LEGACY or engine=='mrtt':
             if not runtime['state']()['profiles'].get(engine):runtime['profile_create'](engine,os.environ['WDTT_PUBLIC_IP']);created.append(engine)
+            if engine=='mrtt' and selected.get('mdtt_domain'):
+                try:runtime['profile_update']('mrtt',dict(mdtt_domain=selected['mdtt_domain'],mdtt_ns=selected.get('mdtt_ns','')))
+                except ValueError as error:print('MDTT не настроен: '+str(error)+'. Укажите домен в настройках инбаунда MRTT.',file=sys.stderr)
         elif engine=='openflux' or (engine in EXTRA and selected['dns_zone']):
             found=any(p['engine']==engine for n,p in runtime['edge'].catalog(runtime['ROOT']).items() if runtime['state']()['profiles'].get(n))
             if not found:

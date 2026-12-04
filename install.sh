@@ -111,10 +111,10 @@ if [[ ! -x /root/.cargo/bin/rustup ]]; then
 fi
 /root/.cargo/bin/rustup toolchain install 1.97.1 --profile minimal
 step "Сборка ядер протоколов"
-for protocol in qwdtt wdtt-plus csqtt-2.1.9 csqtt-2.5.0 freeturn csqtt-2.5.3-community mrtt dnstt vaydns slipstream masterdns cottendns soar openflux olcrtc; do
+for protocol in qwdtt wdtt-plus csqtt-2.1.9 csqtt-2.5.0 freeturn csqtt-2.5.3-community mrtt mdtt dnstt vaydns slipstream masterdns cottendns soar openflux olcrtc; do
     case "$protocol" in
         wdtt) ;;
-        qwdtt|wdtt-plus|csqtt-2.1.9|csqtt-2.5.0|csqtt-2.5.3-community|freeturn|mrtt) python3 "$SOURCE_DIR/scripts/build-protocols.py" "$protocol";;
+        qwdtt|wdtt-plus|csqtt-2.1.9|csqtt-2.5.0|csqtt-2.5.3-community|freeturn|mrtt|mdtt) python3 "$SOURCE_DIR/scripts/build-protocols.py" "$protocol";;
         *) python3 "$SOURCE_DIR/scripts/build-edges.py" "$protocol";;
     esac
 done
@@ -129,7 +129,7 @@ mv /usr/local/bin/wdtt-app.new /usr/local/bin/wdtt-app
 install -m 755 "$TEMP_BINARY" /usr/local/bin/wdtt-dns.new
 mv /usr/local/bin/wdtt-dns.new /usr/local/bin/wdtt-dns
 rm -f -- "$TEMP_BINARY"
-install -m 755 "$SOURCE_DIR/scripts/protocols.py" "$SOURCE_DIR/scripts/edge_protocols.py" "$SOURCE_DIR/scripts/fleet.py" "$SOURCE_DIR/scripts/frontend.py" "$SOURCE_DIR/scripts/preflight.py" /usr/local/lib/wdtt/
+install -m 755 "$SOURCE_DIR/scripts/protocols.py" "$SOURCE_DIR/scripts/edge_protocols.py" "$SOURCE_DIR/scripts/mrtt_runtime.py" "$SOURCE_DIR/scripts/fleet.py" "$SOURCE_DIR/scripts/frontend.py" "$SOURCE_DIR/scripts/preflight.py" /usr/local/lib/wdtt/
 tar --exclude=.git --exclude=.task --exclude=graphify-out --exclude=__pycache__ -czf /usr/local/lib/wdtt/node-source.tar.gz -C "$SOURCE_DIR" .
 install -m 755 "$SOURCE_DIR/scripts/wdtt-mtu-rules.sh" /usr/local/bin/wdtt-mtu-rules.sh
 if [[ ! -x /usr/local/wdtt-xray/bin/xray-linux-amd64 ]]; then

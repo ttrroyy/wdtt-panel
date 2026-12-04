@@ -15,7 +15,7 @@ func TestPanelRuntimeUpdateCanRestoreExistingFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"protocols.py", "edge_protocols.py", "fleet.py", "frontend.py", "preflight.py", "uninstall.py", "panel-firewall.py", "node-source.tar.gz"} {
+	for _, name := range []string{"protocols.py", "edge_protocols.py", "mrtt_runtime.py", "fleet.py", "frontend.py", "preflight.py", "uninstall.py", "panel-firewall.py", "node-source.tar.gz"} {
 		if err := os.WriteFile(filepath.Join(next, name), []byte("new"), 0755); err != nil {
 			t.Fatal(err)
 		}

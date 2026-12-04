@@ -16,6 +16,16 @@
             <a-select-option v-for="protocol in protocolOptions" :key="protocol.id" :value="protocol.id">[[ protocol.name ]]</a-select-option>
           </a-select>
         </a-form-item>
+        <a-form-item v-if="hasMrtt" label="Аккаунты MRTT">
+          <div v-if="userForm.sub_id" style="display:flex;gap:8px;flex-wrap:wrap">
+            <a-select v-for="p in ['vk','max']" :key="p" v-model="mrttChoice[p]" style="min-width:200px" :dropdown-class-name="themeSwitcher.currentTheme">
+              <a-select-option value="">[[ p.toUpperCase() ]]: авто из инбаунда</a-select-option>
+              <a-select-option value="-">[[ p.toUpperCase() ]]: не использовать</a-select-option>
+              <a-select-option v-for="acc in mrttAccounts.filter(a=>a.provider===p)" :key="acc.id" :value="acc.id">[[ p.toUpperCase() ]]: [[ acc.label || acc.id ]]</a-select-option>
+            </a-select>
+          </div>
+          <div v-else style="opacity:.7">После создания аккаунты назначаются автоматически из лаборатории; выбрать конкретный можно при редактировании.</div>
+        </a-form-item>
         <a-form-item v-if="!userModal.isMain" label="Активен">
           <a-switch v-model="userForm.active"></a-switch>
         </a-form-item>
@@ -208,8 +218,11 @@
     el: '#user-modal',
     data: {
       userModal,
-      protocolOptions: [{id:'wdtt',name:'WDTT'},{id:'qwdtt',name:'qWDTT'},{id:'wdtt-plus',name:'WDTT Plus'},{id:'csqtt-2.1.9',name:'CSQTT 2.1.9'},{id:'csqtt-2.5.0',name:'CSQTT 2.5.0'},{id:'freeturn',name:'FreeTurn'},{id:'csqtt-2.5.3-community',name:'CSQTT 2.5.3 (community)'},{id:'mrtt',name:'MRTT 1.0'}],
+      protocolOptions: [{id:'wdtt',name:'WDTT'},{id:'qwdtt',name:'qWDTT'},{id:'wdtt-plus',name:'WDTT Plus'},{id:'csqtt-2.1.9',name:'CSQTT 2.1.9'},{id:'csqtt-2.5.0',name:'CSQTT 2.5.0'},{id:'freeturn',name:'FreeTurn'},{id:'csqtt-2.5.3-community',name:'CSQTT 2.5.3 (community)'},{id:'mrtt',name:'MRTT'}],
       qrVisible: '',
+      mrttAccounts: [],
+      mrttChoice: {vk:'',max:''},
+      mrttSaved: {vk:'',max:''},
       apiLink: '',
       linkSnapshot: null,
       userForm: {
@@ -229,6 +242,7 @@
       },
     },
     computed: {
+      hasMrtt() { return this.userForm.inbounds.some(id => id === 'mrtt' || id.endsWith('--mrtt')); },
       modalInbound() {
         return this.userModal.inbound || { dtls_port: 56000, wg_port: 56001, client_port: 9000, dns: '1.1.1.1' };
       },
@@ -309,6 +323,14 @@
         if(!visible){this.qrVisible='';return;}
         try {const reply=await HttpUtil.get('/panel/api/protocols?all=1');if(!reply.success)throw new Error(reply.msg);this.protocolOptions=reply.obj.filter(p=>p.present).map(p=>({id:p.id,name:p.name}));}
         catch(error){this.$message.error('Не удалось загрузить инбаунды: '+error.message);}
+        try {
+          const lab=await HttpUtil.get('/panel/api/mrtt-lab');
+          if(lab.success){
+            this.mrttAccounts=lab.obj.accounts;
+            const saved=Object.assign({vk:'',max:''},(lab.obj.users||{})[this.userForm.sub_id]||{});
+            this.mrttSaved=Object.assign({},saved);this.mrttChoice=Object.assign({},saved);
+          }
+        } catch(error) {}
       },
       shareEntries() { this.$nextTick(()=>this.shareEntries.forEach(entry=>this.renderShareQR(entry))); },
       'userForm.unlimited'(v) {
@@ -544,12 +566,21 @@
         }
         this.userModal.saving = true;
         try {
+          let mrttChanged = false;
+          if (this.userForm.sub_id && this.hasMrtt && JSON.stringify(this.mrttChoice) !== JSON.stringify(this.mrttSaved)) {
+            const labRes = await wdttFetchPost(basePath + 'panel/api/mrtt-lab', {op:'user', sub_id:this.userForm.sub_id, vk:this.mrttChoice.vk, max:this.mrttChoice.max});
+            const labMsg = await labRes.json();
+            if (!labMsg.success) { Vue.prototype.$message.error(labMsg.msg || 'ошибка назначения аккаунтов MRTT'); return; }
+            this.mrttSaved = Object.assign({}, this.mrttChoice);
+            mrttChanged = true;
+          }
           if (this.userModal.isMain) {
             const pwdChanged = this.userForm.password !== this.userModal.oldPassword;
             const snapDevs = (this.linkSnapshot && this.linkSnapshot.device_ids) ? this.linkSnapshot.device_ids : [];
             const devChanged = JSON.stringify(this.userForm.device_ids || []) !== JSON.stringify(snapDevs);
             const membershipsChanged = JSON.stringify(this.userForm.inbounds) !== JSON.stringify(this.linkSnapshot.inbounds);
             if (!pwdChanged && !devChanged && !membershipsChanged && this.userForm.vk_hash === this.linkSnapshot.vk_hash) {
+              if (mrttChanged) { Vue.prototype.$message.success('Аккаунты MRTT назначены'); this.userModal.close(); return; }
               Vue.prototype.$message.info('Нет изменений');
               return;
             }

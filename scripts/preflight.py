@@ -19,7 +19,6 @@ POOLS={'wdtt':[66,70],'qwdtt':[67,73],'wdtt-plus':[68],'csqtt-2.1.9':[69],'csqtt
 DNS={'dnstt','vaydns','slipstream','masterdns','cottendns','soar'}
 
 def protocol_pools(name):
-    if name=='mrtt':return ['10.75.67.0/24']
     prefix=24 if name=='csqtt-2.5.3-community' else 16
     return [f'10.{pool}.0.0/{prefix}' for pool in POOLS.get(name,[])]
 
@@ -79,6 +78,7 @@ def required_ports(selection):
                 row=db.execute('SELECT dtls_port,wg_port,raw_enable,raw_direct_port FROM wdtt_inbound WHERE id=1').fetchone()
             if row:ports=[row[0],row[1]]+([row[3] or row[0]+3] if row[2] else [])
         udp.update(ports)
+        if name=='mrtt':tcp.add(56002)
     if DNS.intersection(selection['protocols']) and selection.get('dns_zone'):udp.add(53);tcp.add(53)
     return dict(tcp=tcp,udp=udp)
 

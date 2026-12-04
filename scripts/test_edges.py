@@ -1,3 +1,4 @@
+import os
 import base64
 import importlib.util
 import json
@@ -92,6 +93,20 @@ class EdgeTests(unittest.TestCase):
         with socket.socket() as sock:
             sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
             if port<65535:self.assertNotEqual(installer.free_port(port),port)
+
+    def test_installer_mdtt_domain_is_optional(self):
+        installer=load_installer()
+        with tempfile.TemporaryDirectory() as folder:
+            installer.BASE=installer.SELECTION=Path(folder)
+            base={'WDTT_PROTOCOLS':'mrtt','WDTT_DNS_ZONE':'','WDTT_DNS_NS':'ns.example.org'}
+            with patch.dict(os.environ,dict(base,WDTT_MDTT_DOMAIN='t.example.org'),clear=False):
+                installer.choose()
+            chosen=json.loads((Path(folder)/'install-selection.json').read_text())
+            self.assertEqual((chosen['mdtt_domain'],chosen['mdtt_ns']),('t.example.org','ns.example.org'))
+            # Without a terminal the question is skipped: the domain is set later in the inbound.
+            with patch.dict(os.environ,base,clear=False), patch.object(installer,'ask',side_effect=ValueError('no tty')):
+                os.environ.pop('WDTT_MDTT_DOMAIN',None);installer.choose()
+            self.assertEqual(json.loads((Path(folder)/'install-selection.json').read_text())['mdtt_domain'],'')
 
 
 if __name__=='__main__':unittest.main()

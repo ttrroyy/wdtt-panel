@@ -234,7 +234,7 @@ func unpackPanelCores(archive, dest string) error {
 		return err
 	}
 	// A partially published archive cannot replace the installed set.
-	for _, name := range []string{"qwdtt", "wdtt-plus", "freeturn", "csqtt-2.1.9", "csqtt-2.5.0", "csqtt-2.5.3-community", "mrtt",
+	for _, name := range []string{"qwdtt", "wdtt-plus", "freeturn", "csqtt-2.1.9", "csqtt-2.5.0", "csqtt-2.5.3-community", "mrtt", "mdtt",
 		"dnstt", "vaydns", "slipstream", "masterdns", "cottendns", "soar", "soar-native", "openflux"} {
 		if info, err := os.Stat(filepath.Join(dest, name)); err != nil || info.Mode().Perm()&0111 == 0 || info.Size() == 0 {
 			return fmt.Errorf("в архиве отсутствует исполняемый файл %s", name)
@@ -312,7 +312,7 @@ func updatePanelRuntime(url string) (restore func() error, cleanup func(), err e
 }
 
 func replacePanelRuntime(source, dest string) (func() error, error) {
-	names := []string{"protocols.py", "edge_protocols.py", "fleet.py", "frontend.py", "preflight.py", "uninstall.py", "panel-firewall.py", "node-source.tar.gz"}
+	names := []string{"protocols.py", "edge_protocols.py", "mrtt_runtime.py", "fleet.py", "frontend.py", "preflight.py", "uninstall.py", "panel-firewall.py", "node-source.tar.gz"}
 	backup := filepath.Join(filepath.Dir(source), "previous")
 	if err := os.Mkdir(backup, 0700); err != nil {
 		return nil, err

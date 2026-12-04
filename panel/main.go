@@ -63,6 +63,9 @@ func Run() error {
 	if installationRole() == "panel" {
 		startStatusCollector()
 	}
+	if installationRole() != "node" {
+		startMRTTLabLoop()
+	}
 
 	app := &App{cfg: cfg}
 	// wdtt-panel-credentials changes the login in the database and sends SIGHUP: the VPN in this process keeps running.
@@ -118,6 +121,14 @@ func Run() error {
 		app.renderHTML(w, r, "api_keys.html", "API-ключи", nil)
 	})
 	mux.HandleFunc(base+"panel/xray", app.serveXrayPage)
+	mux.HandleFunc(base+"panel/accounts", func(w http.ResponseWriter, r *http.Request) {
+		if app.parseSession(r) == nil {
+			http.Redirect(w, r, base, 302)
+			return
+		}
+		app.renderHTML(w, r, "accounts.html", "Лаборатория аккаунтов", nil)
+	})
+	mux.HandleFunc(maxLoginPrefix(base)+"/", app.handleMaxLoginProxy)
 	mux.HandleFunc(base+"panel/settings", app.serveSettingsPage)
 
 	// 3x-ui compatible xray API
@@ -138,6 +149,7 @@ func Run() error {
 	mux.HandleFunc(api+"nodes", app.requireAuthCSRF(app.handleNodes))
 	mux.HandleFunc(api+"api-keys", app.requireAuthCSRF(app.handleAPIKeys))
 	mux.HandleFunc(api+"protocols", app.requireAuthCSRF(app.handleProtocols))
+	mux.HandleFunc(api+"mrtt-lab", app.requireAuthCSRF(app.handleMRTTLab))
 	mux.HandleFunc(api+"protocol-route-options", app.requireAuthCSRF(app.handleProtocolRouteOptions))
 	mux.HandleFunc(api+"status", app.requireAuthCSRF(app.handleStatus))
 	mux.HandleFunc(api+"inbound", app.requireAuthCSRF(app.handleInboundGet))

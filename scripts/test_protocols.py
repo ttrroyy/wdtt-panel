@@ -40,26 +40,95 @@ class ProtocolTests(unittest.TestCase):
             with self.assertRaises(ValueError):p.api({'op':'create','protocol':'../../ssh'})
             command.assert_not_called()
 
-    def test_mrtt_management_stays_inside_its_namespace(self):
-        with patch.object(p,'settings',return_value={'host':'vpn.example'}), patch.object(p,'nsrun',return_value='[]') as run:
-            self.assertEqual(p.request('mrtt','/api/clients'),[])
-        args,kwargs=run.call_args
-        self.assertEqual(args[0],'mrtt')
-        self.assertIn('url = "http://127.0.0.1:56802/api/clients"',kwargs['input'])
-        self.assertEqual(p.protocol_ingress('mrtt'),[('wp7h','10.75.67.0/24',21007)])
+    def test_mrtt_uses_its_pool_and_publishes_the_binding_port(self):
+        self.assertEqual(p.protocol_ingress('mrtt'),[('wp7h','10.75.0.0/16',21007)])
+        self.assertEqual(p.published_tcp_ports('mrtt'),[56002])
+        self.assertEqual(p.published_tcp_ports('qwdtt'),[])
 
-    def test_mrtt_subscription_uses_the_original_server_link(self):
-        link='mrtt://original-encrypted-payload'
-        with patch.object(p,'settings',return_value={'host':'vpn.example','secret':'owner'}), patch.object(p,'users',return_value=[{'password':'client','link':link}]):
-            self.assertEqual(p.display_users('mrtt')[0]['link'],link)
+    def test_mrtt_links_are_built_once_per_content(self):
+        rows=[{'password':'client','name':'Phone'}]
+        p.mrtt.folder().mkdir(parents=True)
+        outputs=[]
+        def fake_run(*args,input=None,**kwargs):
+            wanted=json.loads(input);outputs.append(wanted)
+            return json.dumps({key:'mrtt://'+key[:8] for key in wanted})
+        with patch.object(p,'protocol_config',return_value={'host':'vpn.example','client_port':9000}), \
+             patch.object(p.mrtt,'server_access',return_value='{"pin":"sha256/x"}'), patch.object(p,'run',side_effect=fake_run):
+            p.mrtt.links(rows,{})
+            first=rows[0]['link']
+            rows=[{'password':'client','name':'Phone'}];p.mrtt.links(rows,{})
+        self.assertEqual(len(outputs),1)
+        fields=next(iter(outputs[0].values()))
+        self.assertEqual((fields['host'],fields['peer'],fields['password'],fields['sa']),('vpn.example','56800','client','{"pin":"sha256/x"}'))
+        self.assertEqual(rows[0]['link'],first)
 
     def test_mrtt_preserves_device_limits_and_addresses(self):
-        clients=[{'password':'client','ip':'10.75.67.3','devices':[{'ip':'10.75.67.4'},{'ip':'10.75.67.3'}]}]
-        with patch.object(p,'request',return_value=clients):
-            self.assertEqual(p.users('mrtt')[0]['ips'],['10.75.67.3','10.75.67.4'])
-        with patch.object(p,'request',return_value={'password':'client'}) as request, patch.object(p,'save'):
+        folder=p.directory('mrtt');folder.mkdir(parents=True)
+        (folder/'passwords.json').write_text(json.dumps({'devices':{'d1':{'ip':'10.75.0.3','raw_ip':'10.75.0.4'}}}))
+        with patch.object(p,'request',return_value={'passwords':[{'password':'client','device_ids':['d1','gone'],'active_devices':1}]}):
+            row=p.users('mrtt')[0]
+        self.assertEqual((row['ips'],row['active_sessions']),(['10.75.0.3','10.75.0.4'],1))
+        with patch.object(p,'request',return_value={'password':'client'}) as request, patch.object(p,'save'), patch.object(p,'protocol_config',return_value={}):
             p.create_user('mrtt',{'name':'Device quota','max_devices':2})
             self.assertEqual(request.call_args.args[2]['max_devices'],2)
+            p.create_user('mrtt',{'name':'Unlimited','max_devices':0})
+            self.assertEqual(request.call_args.args[2]['max_devices'],-1)
+
+    def lab_store(self):
+        calls=[]
+        p.BIN.mkdir(parents=True,exist_ok=True);(p.BIN/'mrtt').write_text('')
+        def store(*args,input=None):
+            calls.append((args,input))
+            return json.dumps(self.present) if args==('--provider-list',) else ''
+        return calls,store
+
+    def test_mrtt_lab_imports_changed_accounts_and_removes_missing(self):
+        self.present={'old':'max'}
+        vk={'transport':'vk','token':'t'*40,'device_id':'d'}
+        with patch.object(p,'BIN',Path(self.temp.name)/'bin'):
+            calls,store=self.lab_store()
+            with patch.object(p.mrtt,'store',side_effect=store):
+                p.mrtt.apply_lab({'accounts':{'vk-1':{'provider':'vk','record':vk}},'users':{'sub':{'vk':'vk-1'}},'provider':'vk'})
+                self.present={'vk-1':'vk'};calls.clear()
+                p.mrtt.apply_lab({'accounts':{'vk-1':{'provider':'vk','record':vk}},'users':{'sub':{'vk':'vk-1'}},'provider':'vk'})
+                self.assertEqual([c[0][0] for c in calls],['--provider-list'])
+                with self.assertRaisesRegex(ValueError,'неизвестный аккаунт'):
+                    p.mrtt.apply_lab({'accounts':{},'users':{'sub':{'vk':'vk-1'}}})
+        self.assertEqual(p.mrtt.user_accounts('sub'),{'vk':'vk-1'})
+
+    def test_mrtt_lab_first_import_and_removal(self):
+        self.present={'old':'max'}
+        vk={'transport':'vk','token':'t'*40,'device_id':'d'}
+        with patch.object(p,'BIN',Path(self.temp.name)/'bin'):
+            calls,store=self.lab_store()
+            with patch.object(p.mrtt,'store',side_effect=store):
+                p.mrtt.apply_lab({'accounts':{'vk-1':{'provider':'vk','record':vk}},'users':{}})
+        ops=[(c[0][0],c[0][1] if len(c[0])>1 else '') for c in calls]
+        self.assertIn(('--provider-import','vk-1'),ops)
+        self.assertIn(('--provider-remove','old'),ops)
+
+    def test_mrtt_grants_follow_the_subscription_accounts(self):
+        p.mrtt.folder().mkdir(parents=True)
+        p.atomic(p.mrtt.folder()/'lab.json',{'accounts':{'vk-1':'vk','max-1':'max'},'users':{'sub':{'vk':'vk-1','max':'max-1'}},'provider':''})
+        issued=[]
+        with patch.object(p,'BIN',Path(self.temp.name)/'bin'), patch.object(p,'protocol_config',return_value={'host':'vpn.example'}), \
+             patch.object(p.mrtt,'store',side_effect=lambda *a,input=None:issued.append(json.loads(input))):
+            p.BIN.mkdir(parents=True,exist_ok=True);(p.BIN/'mrtt').write_text('')
+            bundles={'sub':{'members':{'mrtt':'pw'}},'other':{'members':{'mrtt':'pw2'}}}
+            rows=[{'password':'pw'},{'password':'pw2'}]
+            p.mrtt.sync_grants(bundles,rows)
+            p.mrtt.sync_grants(bundles,rows)
+        self.assertEqual(len(issued),2)
+        mine=next(x for x in issued if x['password']=='pw')
+        self.assertEqual((mine['accounts'],mine['peer'],mine['days']),(['max-1','vk-1'],'vpn.example:56800',365))
+        self.assertEqual(next(x for x in issued if x['password']=='pw2')['accounts'],[])
+
+    def test_mrtt_settings_validate_the_mdtt_domain(self):
+        cfg={'mdtt_domain':'T.Example.org.','mdtt_ns':'ns.example.org'}
+        p.mrtt.validate_settings(cfg)
+        self.assertEqual(cfg['mdtt_domain'],'t.example.org')
+        for bad in ({'mdtt_domain':'bad domain','mdtt_ns':'ns.example.org'},{'mdtt_domain':'t.example.org','mdtt_ns':'t.example.org'}):
+            with self.assertRaises(ValueError):p.mrtt.validate_settings(bad)
 
     def test_qwdtt_145_share_link_keeps_diagnostics_and_custom_ports(self):
         key='A'*43

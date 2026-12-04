@@ -52,6 +52,14 @@ func migratePanelDB() error {
 			key TEXT PRIMARY KEY NOT NULL,
 			value TEXT NOT NULL DEFAULT ''
 		)`,
+		`CREATE TABLE IF NOT EXISTS mrtt_accounts (
+			id TEXT PRIMARY KEY NOT NULL,
+			provider TEXT NOT NULL,
+			label TEXT NOT NULL DEFAULT '',
+			record BLOB NOT NULL,
+			created_at INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL
+		)`,
 	}
 	for _, stmt := range stmts {
 		if _, err := panelDB.Exec(stmt); err != nil {

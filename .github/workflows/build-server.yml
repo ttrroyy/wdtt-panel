@@ -99,9 +99,9 @@ jobs:
       - name: Pack controller files
         run: |
           mkdir -p runtime
-          install -m 755 scripts/{protocols,edge_protocols,fleet,frontend,preflight,uninstall,panel-firewall}.py runtime/
+          install -m 755 scripts/{protocols,edge_protocols,mrtt_runtime,fleet,frontend,preflight,uninstall,panel-firewall}.py runtime/
           git archive --format=tar.gz HEAD > runtime/node-source.tar.gz
-          tar -czf dist/wdtt-runtime.tar.gz -C runtime protocols.py edge_protocols.py fleet.py frontend.py preflight.py uninstall.py panel-firewall.py node-source.tar.gz
+          tar -czf dist/wdtt-runtime.tar.gz -C runtime protocols.py edge_protocols.py mrtt_runtime.py fleet.py frontend.py preflight.py uninstall.py panel-firewall.py node-source.tar.gz
           cd dist
           sha256sum wdtt-runtime.tar.gz > wdtt-runtime.tar.gz.sha256
       - name: Release notes from CHANGELOG
