@@ -7,11 +7,12 @@
  .lab-users{width:100%;border-collapse:collapse;margin-top:12px}
  .lab-users td,.lab-users th{padding:6px 8px;border-top:1px solid rgba(128,128,128,.2);text-align:left;vertical-align:middle}
  .lab-toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
- .lab-screen{width:400px;max-width:100%;aspect-ratio:400/720;margin:0 auto;border:1px solid rgba(128,128,128,.3);border-radius:8px;overflow:hidden;outline:none;background:#fff}
- .lab-screen:focus{border-color:#1677ff}
+ .lab-screen{position:relative;width:400px;max-width:100%;aspect-ratio:400/720;margin:0 auto;border:1px solid rgba(128,128,128,.3);border-radius:8px;overflow:hidden;outline:none;background:#fff}
+ .lab-screen.dark{background:#141414}
  .lab-screen img{width:100%;height:100%;display:block;cursor:pointer;user-select:none}
  .lab-screen-wait{height:100%;display:flex;align-items:center;justify-content:center}
- .lab-window-tools{display:flex;gap:8px;margin-top:8px}
+ .lab-window-tools{display:flex;gap:8px;margin-top:8px;justify-content:center}
+ .lab-keys{position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;pointer-events:none}
 </style>
 {{ template "page/head_end" .}}
 {{ template "page/body_start" .}}
@@ -73,14 +74,14 @@
 
   <a-modal :class="themeSwitcher.currentTheme" :visible="win.visible" :title="win.provider==='vk'?'Вход в VK':'Вход в MAX'" :footer="null" :mask-closable="false" width="460px" @cancel="closeWindow">
    <p class="fleet-muted" style="margin-bottom:8px">[[ win.status ]]</p>
-   <div class="lab-screen" tabindex="0" ref="screen" @keydown="winKey" @paste.prevent="winPaste" @wheel.prevent="winWheel">
-    <img v-if="win.frame" :src="win.frame" @click="winClick" @mousedown.prevent="$refs.screen.focus()" alt="Страница входа" draggable="false">
-    <div v-else class="lab-screen-wait"><a-spin></a-spin></div>
+   <div :class="'lab-screen '+themeSwitcher.currentTheme" @wheel.prevent="winWheel">
+    <img v-if="win.stream" :src="win.stream" v-show="win.loaded" @load="win.loaded=true" @click="winClick" @mousedown.prevent alt="Страница входа" draggable="false">
+    <div v-if="!win.loaded" class="lab-screen-wait"><a-spin></a-spin></div>
+    <input ref="keys" class="lab-keys" value=" " autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Ввод в окно входа" @input="winInput" @keydown="winKey" @focus="$event.target.setSelectionRange(1,1)">
    </div>
    <div class="lab-window-tools">
-    <a-input-search v-model="win.text" placeholder="Текст в выбранное поле" enter-button="Ввести" @search="winType"></a-input-search>
-    <a-button icon="arrow-left" @click="winSend({type:'back'})" aria-label="Назад"></a-button>
-    <a-button icon="reload" @click="startWindow(win.provider,win.id)" aria-label="Начать заново"></a-button>
+    <a-button icon="arrow-left" @click="winSend({type:'back'})">Назад</a-button>
+    <a-button icon="reload" @click="startWindow(win.provider,win.id)">Начать заново</a-button>
    </div>
    <p class="fleet-muted" style="margin-top:8px">Это настоящая страница [[ win.provider==='vk'?'VK':'MAX' ]] в браузере на сервере панели: нажимайте и печатайте прямо в ней. [[ win.provider==='vk'?'После входа разрешите доступ, аккаунт сохранится сам.':'Войдите по номеру или QR-коду, затем откройте группу для звонков: аккаунт сохранится сам.' ]]</p>
   </a-modal>
@@ -101,7 +102,7 @@
 <script>
 const LAB_KEYS=['Backspace','Tab','Enter','Escape','ArrowLeft','ArrowUp','ArrowRight','ArrowDown','Delete','Home','End'];
 const app=new Vue({el:'#app',delimiters:['[[',']]'],data:{themeSwitcher,basePath,icons:WDTT_LAB_ICONS,accounts:[],inbounds:[],users:{},standalone:false,loading:false,syncing:false,error:'',
- win:{visible:false,provider:'vk',id:'',status:'',frame:'',seq:0,text:''},queue:Promise.resolve(),importForm:{visible:false,id:'',label:'',text:''}},methods:{
+ win:{visible:false,provider:'vk',id:'',status:'',stream:'',loaded:false},queue:Promise.resolve(),importForm:{visible:false,id:'',label:'',text:''}},methods:{
  apply(obj){this.accounts=obj.accounts;this.inbounds=obj.inbounds;this.users=obj.users||{};this.standalone=obj.standalone},
  async load(){this.loading=true;this.error='';try{this.apply(await fleetRequest('mrtt-lab'))}catch(e){this.error=e.message}finally{this.loading=false}},
  async post(body,done){try{this.apply(await fleetRequest('mrtt-lab',body));if(done)this.$message.success(done);return true}catch(e){this.$message.error(e.message);return false}},
@@ -114,31 +115,29 @@ const app=new Vue({el:'#app',delimiters:['[[',']]'],data:{themeSwitcher,basePath
  openVK(){this.startWindow('vk',this.nextID('vk'))},
  openMax(){this.startWindow('max',this.nextID('max'))},
  async startWindow(provider,id){
-  this.win={visible:true,provider,id,status:'Открываем страницу…',frame:'',seq:0,text:''};
-  try{await fleetRequest('lab-browser',{op:'start',provider,id})}catch(e){this.win.status=e.message;return}
-  this.$nextTick(()=>this.$refs.screen&&this.$refs.screen.focus());
+  this.win={visible:true,provider,id,status:'Открываем страницу…',stream:'',loaded:false};
   const run=this.win;
+  try{await fleetRequest('lab-browser',{op:'start',provider,id,dark:themeSwitcher.isDarkTheme})}catch(e){run.status=e.message;return}
+  // The picture comes as one MJPEG stream; the state is polled once a second.
+  run.stream=basePath+'panel/api/lab-browser?t='+Date.now();
   while(this.win===run&&run.visible){
-   let s;try{s=await fleetRequest('lab-browser',{op:'frame',seq:run.seq})}catch(e){run.status=e.message;await new Promise(r=>setTimeout(r,2000));continue}
-   if(this.win!==run)return;
-   if(s.frame)run.frame='data:image/jpeg;base64,'+s.frame;
-   run.seq=s.seq||run.seq;if(s.status)run.status=s.status;
-   if(s.done&&!s.error){this.$message.success('Аккаунт '+(provider==='vk'?'VK':'MAX')+' сохранён');run.visible=false;this.load();return}
+   await new Promise(r=>setTimeout(r,1000));
+   if(this.win!==run||!run.visible)return;
+   let s;try{s=await fleetRequest('lab-browser',{op:'state'})}catch(e){run.status=e.message;continue}
+   if(s.status)run.status=s.status;
+   if(s.done&&!s.error){this.$message.success('Аккаунт '+(provider==='vk'?'VK':'MAX')+' сохранён');run.visible=false;run.stream='';this.load();return}
    if(!s.open||s.id!==id){if(!s.done)run.status='Окно входа закрыто.';return}
   }
  },
- closeWindow(){this.win.visible=false;fleetRequest('lab-browser',{op:'stop'}).catch(()=>{})},
+ closeWindow(){this.win.visible=false;this.win.stream='';fleetRequest('lab-browser',{op:'stop'}).catch(()=>{})},
  // Input goes in order: a word typed fast must not arrive shuffled.
  winSend(input){this.queue=this.queue.then(()=>fleetRequest('lab-browser',{op:'input',input})).catch(e=>this.$message.error(e.message))},
- winClick(e){const r=e.target.getBoundingClientRect();this.winSend({type:'click',x:(e.clientX-r.left)*400/r.width,y:(e.clientY-r.top)*720/r.height})},
+ // A click also focuses the hidden field, so a phone opens its keyboard and a computer types straight into the page.
+ winClick(e){const r=e.target.getBoundingClientRect();this.winSend({type:'click',x:(e.clientX-r.left)*400/r.width,y:(e.clientY-r.top)*720/r.height});this.$refs.keys.focus({preventScroll:true})},
  winWheel(e){this.winSend({type:'wheel',dy:e.deltaY})},
- winKey(e){
-  if(e.ctrlKey||e.metaKey||e.altKey)return;
-  if(LAB_KEYS.includes(e.key)){e.preventDefault();this.winSend({type:'key',key:e.key})}
-  else if(e.key.length===1){e.preventDefault();this.winSend({type:'text',text:e.key})}
- },
- winPaste(e){const text=(e.clipboardData||window.clipboardData).getData('text');if(text)this.winSend({type:'text',text})},
- winType(){if(this.win.text){this.winSend({type:'text',text:this.win.text});this.win.text=''}},
+ winKey(e){if(LAB_KEYS.includes(e.key)&&!e.ctrlKey&&!e.metaKey){e.preventDefault();this.winSend({type:'key',key:e.key})}},
+ // The field keeps one space: typed or pasted text lands after it, and a phone's backspace that erases it means Backspace.
+ winInput(e){const v=e.target.value;if(v==='')this.winSend({type:'key',key:'Backspace'});else if(v.length>1)this.winSend({type:'text',text:v.startsWith(' ')?v.slice(1):v.slice(0,-1)});e.target.value=' ';e.target.setSelectionRange(1,1)},
  async importRecord(){let record;try{record=JSON.parse(this.importForm.text)}catch(e){this.$message.error('Запись должна быть JSON');return}
   if(await this.post({op:'import',id:this.importForm.id,label:this.importForm.label,record},'Аккаунт сохранён'))this.importForm.visible=false}
 },mounted(){this.load()}});

@@ -77,7 +77,7 @@ func labBrowserPath() string {
 }
 
 // startLabBrowser opens a clean browser profile on the sign-in page; one window at a time.
-func startLabBrowser(provider, id, label string) (*labBrowser, error) {
+func startLabBrowser(provider, id, label string, dark bool) (*labBrowser, error) {
 	if provider != "vk" && provider != "max" {
 		return nil, errors.New("неизвестный сервис")
 	}
@@ -128,7 +128,7 @@ func startLabBrowser(provider, id, label string) (*labBrowser, error) {
 		label: label, changed: make(chan struct{}), status: "Открываем страницу…", used: time.Now(), stopped: make(chan struct{})}
 	go b.read(chromeOut)
 	go func() { _ = cmd.Wait(); b.stop() }()
-	if err := b.open(); err != nil {
+	if err := b.open(dark); err != nil {
 		b.stop()
 		return nil, err
 	}
@@ -137,7 +137,7 @@ func startLabBrowser(provider, id, label string) (*labBrowser, error) {
 	return b, nil
 }
 
-func (b *labBrowser) open() error {
+func (b *labBrowser) open(dark bool) error {
 	var version struct {
 		Product string `json:"product"`
 	}
@@ -166,15 +166,21 @@ func (b *labBrowser) open() error {
 	b.session = attached.SessionID
 	// An ordinary desktop Chrome: the headless one names itself, and the sites refuse it.
 	agent := "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + major + ".0.0.0 Safari/537.36"
+	// The pages follow the panel's theme, as the MRTT app's WebView follows the phone's.
+	// VK ID ignores the browser's scheme and takes its own from the address.
+	scheme := map[bool]string{true: "dark", false: "light"}[dark]
+	vkScheme := `(() => { const u = new URL(location.href); if (/^id\.vk\.(com|ru)$/.test(u.host) && !u.searchParams.has('scheme')) { u.searchParams.set('scheme', '` + scheme + `'); location.replace(u) } })()`
 	for _, step := range []struct {
 		method string
 		params any
 	}{
 		{"Page.enable", nil},
+		{"Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": vkScheme}},
 		{"Network.setUserAgentOverride", map[string]any{"userAgent": agent, "acceptLanguage": "ru-RU,ru;q=0.9", "platform": "Win32"}},
-		{"Emulation.setDeviceMetricsOverride", map[string]any{"width": labBrowserWidth, "height": labBrowserHeight, "deviceScaleFactor": 1, "mobile": false}},
+		{"Emulation.setDeviceMetricsOverride", map[string]any{"width": labBrowserWidth, "height": labBrowserHeight, "deviceScaleFactor": 2, "mobile": false}},
+		{"Emulation.setEmulatedMedia", map[string]any{"features": []map[string]string{{"name": "prefers-color-scheme", "value": scheme}}}},
 		{"Emulation.setTimezoneOverride", map[string]any{"timezoneId": "Europe/Moscow"}},
-		{"Page.startScreencast", map[string]any{"format": "jpeg", "quality": 70, "maxWidth": labBrowserWidth, "maxHeight": labBrowserHeight}},
+		{"Page.startScreencast", map[string]any{"format": "jpeg", "quality": 80, "maxWidth": 2 * labBrowserWidth, "maxHeight": 2 * labBrowserHeight}},
 		{"Page.navigate", map[string]any{"url": labBrowserStart(b.provider)}},
 	} {
 		if _, err := b.call(true, step.method, step.params); err != nil {
@@ -486,9 +492,24 @@ func (b *labBrowser) input(in labInput) error {
 	return errors.New("неизвестное действие")
 }
 
-// handleLabBrowser: start, input and stop; frame waits briefly for the next picture and returns the window's state.
-// All POST: a frame can show a sign-in QR code, so a read-only API key must not see it.
+// handleLabBrowser: GET is the window's picture as an MJPEG stream; POST start, state, input and stop.
+// The picture can show a sign-in QR code, so it goes only to a signed-in admin, not to a read-only API key.
 func (a *App) handleLabBrowser(w http.ResponseWriter, r *http.Request) {
+	labBrowserMu.Lock()
+	b := labBrowserCur
+	labBrowserMu.Unlock()
+	if r.Method == http.MethodGet {
+		if a.parseSession(r) == nil {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if b == nil {
+			http.Error(w, "окно входа закрыто", http.StatusNotFound)
+			return
+		}
+		b.stream(w, r)
+		return
+	}
 	if r.Method != http.MethodPost {
 		jsonError(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -499,27 +520,28 @@ func (a *App) handleLabBrowser(w http.ResponseWriter, r *http.Request) {
 		Provider string   `json:"provider"`
 		ID       string   `json:"id"`
 		Label    string   `json:"label"`
-		Seq      int      `json:"seq"`
+		Dark     bool     `json:"dark"`
 		Input    labInput `json:"input"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		jsonError(w, "Некорректный запрос", http.StatusBadRequest)
 		return
 	}
-	labBrowserMu.Lock()
-	b := labBrowserCur
-	labBrowserMu.Unlock()
 	var err error
 	switch in.Op {
-	case "frame":
+	case "state":
 		if b == nil {
 			jsonOK(w, map[string]any{"open": false})
 			return
 		}
-		jsonOK(w, b.next(r, in.Seq))
+		b.mu.Lock()
+		b.used = time.Now()
+		out := map[string]any{"open": b.pipe != nil, "provider": b.provider, "id": b.id, "status": b.status, "done": b.done, "error": b.failure}
+		b.mu.Unlock()
+		jsonOK(w, out)
 		return
 	case "start":
-		_, err = startLabBrowser(in.Provider, strings.TrimSpace(in.ID), strings.TrimSpace(in.Label))
+		_, err = startLabBrowser(in.Provider, strings.TrimSpace(in.ID), strings.TrimSpace(in.Label), in.Dark)
 	case "input":
 		if b == nil {
 			err = errors.New("окно входа закрыто")
@@ -540,26 +562,38 @@ func (a *App) handleLabBrowser(w http.ResponseWriter, r *http.Request) {
 	jsonOK(w, map[string]any{"ok": true})
 }
 
-// next waits up to two seconds for a picture newer than seen.
-func (b *labBrowser) next(r *http.Request, seen int) map[string]any {
-	b.mu.Lock()
-	b.used = time.Now()
-	changed, current := b.changed, b.frameSeq
-	b.mu.Unlock()
-	if current <= seen {
+// stream sends each new picture as soon as the browser paints it, until the window or the request closes.
+func (b *labBrowser) stream(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Accel-Buffering", "no")
+	seen := 0
+	for {
+		b.mu.Lock()
+		changed, frame, current := b.changed, b.frame, b.frameSeq
+		b.mu.Unlock()
+		if current > seen && frame != nil {
+			seen = current
+			if _, err := fmt.Fprintf(w, "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n", len(frame)); err != nil {
+				return
+			}
+			if _, err := w.Write(frame); err != nil {
+				return
+			}
+			fmt.Fprint(w, "\r\n")
+			flusher.Flush()
+		}
 		select {
 		case <-changed:
 		case <-b.stopped:
-		case <-time.After(2 * time.Second):
+			return
 		case <-r.Context().Done():
+			return
 		}
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	out := map[string]any{"open": b.pipe != nil, "provider": b.provider, "id": b.id, "seq": b.frameSeq, "status": b.status,
-		"done": b.done, "error": b.failure, "width": labBrowserWidth, "height": labBrowserHeight}
-	if b.frameSeq > seen && b.frame != nil {
-		out["frame"] = base64.StdEncoding.EncodeToString(b.frame)
-	}
-	return out
 }

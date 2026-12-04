@@ -14,10 +14,10 @@ func TestLabBrowserDeviceIsUUID(t *testing.T) {
 }
 
 func TestLabBrowserRefusesBadInput(t *testing.T) {
-	if _, err := startLabBrowser("telegram", "x-1", ""); err == nil {
+	if _, err := startLabBrowser("telegram", "x-1", "", false); err == nil {
 		t.Fatal("unknown service accepted")
 	}
-	if _, err := startLabBrowser("vk", "bad id", ""); err == nil {
+	if _, err := startLabBrowser("vk", "bad id", "", false); err == nil {
 		t.Fatal("bad account id accepted")
 	}
 }
@@ -27,7 +27,7 @@ func TestLabBrowserShowsThePage(t *testing.T) {
 	if labBrowserPath() == "" {
 		t.Skip("no browser")
 	}
-	b, err := startLabBrowser("vk", "vk-test", "")
+	b, err := startLabBrowser("vk", "vk-test", "", os.Getenv("LAB_DARK") != "")
 	if err != nil {
 		t.Fatal(err)
 	}
