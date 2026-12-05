@@ -10,25 +10,27 @@ import (
 
 func TestMRTTAssignStableAndOverrides(t *testing.T) {
 	providers := map[string]string{"vk-1": "vk", "vk-2": "vk", "max-1": "max", "max-2": "max"}
-	inbound := mrttInboundLab{Accounts: []string{"vk-1", "vk-2", "max-1"}}
+	pool := []string{"vk-1", "vk-2", "max-1"}
 	cfg := mrttLabConfig{Users: map[string]map[string]string{"b": {"max": "max-2", "vk": "-"}}}
-	a := mrttAssign("a", inbound, cfg, providers)
+	assign := func(sub string, pool []string) map[string]string {
+		return mrttAssignInbound([]string{sub}, pool, cfg, providers)[sub]
+	}
+	a := assign("a", pool)
 	if a["vk"] == "" || a["max"] != "max-1" {
 		t.Fatal(a)
 	}
 	// Adding an account moves only subscriptions that now prefer it.
-	bigger := mrttInboundLab{Accounts: []string{"vk-1", "vk-2", "max-1", "vk-3"}}
 	providers["vk-3"] = "vk"
-	if again := mrttAssign("a", bigger, cfg, providers); again["vk"] != a["vk"] && again["vk"] != "vk-3" {
+	if again := assign("a", append(pool, "vk-3")); again["vk"] != a["vk"] && again["vk"] != "vk-3" {
 		t.Fatal("assignment moved to an old account", a, again)
 	}
-	b := mrttAssign("b", inbound, cfg, providers)
+	b := assign("b", pool)
 	if _, ok := b["vk"]; ok || b["max"] != "max-2" {
 		t.Fatal("override ignored", b)
 	}
 	// A choice of the wrong service falls back to the pool.
 	cfg.Users["c"] = map[string]string{"vk": "max-1"}
-	if c := mrttAssign("c", inbound, cfg, providers); c["vk"] == "max-1" || c["vk"] == "" {
+	if c := assign("c", pool); c["vk"] == "max-1" || c["vk"] == "" {
 		t.Fatal(c)
 	}
 }

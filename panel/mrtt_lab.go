@@ -333,39 +333,79 @@ func mrttMembers() (map[string][]string, map[string]string, error) {
 	return members, names, rows.Err()
 }
 
-// Rendezvous choice: stable per subscription, and a pool change moves only the subscriptions it must.
-func mrttPick(sub string, pool []string) string {
-	best, bestScore := "", ""
-	for _, id := range pool {
-		sum := sha256.Sum256([]byte(sub + "\x00" + id))
-		score := hex.EncodeToString(sum[:])
-		if score > bestScore {
-			best, bestScore = id, score
-		}
+// Accounts an inbound hands out: its own list, or every account of the panel when the list was never set
+// (a new or reinstalled node), so its users are not left without TURN.
+func mrttPool(key string, cfg mrttLabConfig, providers map[string]string) []string {
+	if lab, ok := cfg.Inbounds[key]; ok {
+		return lab.Accounts
 	}
-	return best
+	pool := make([]string, 0, len(providers))
+	for id := range providers {
+		pool = append(pool, id)
+	}
+	sort.Strings(pool)
+	return pool
 }
 
-// Assignment of one subscription on an inbound: the user's choice ("-" none, "" automatic) or the pool.
-func mrttAssign(sub string, inbound mrttInboundLab, cfg mrttLabConfig, providers map[string]string) map[string]string {
-	result := map[string]string{}
+// Accounts of every subscription on an inbound: the user's choice ("-" none, "" automatic), the rest spread
+// evenly over the pool. Rendezvous order with a load cap: the counts differ by at most one, and a new
+// subscription moves at most a few others.
+func mrttAssignInbound(subs []string, pool []string, cfg mrttLabConfig, providers map[string]string) map[string]map[string]string {
+	result := map[string]map[string]string{}
+	for _, sub := range subs {
+		result[sub] = map[string]string{}
+	}
 	for _, provider := range []string{"vk", "max"} {
-		choice := cfg.Users[sub][provider]
-		if choice == "-" {
-			continue
-		}
-		if choice != "" && providers[choice] == provider {
-			result[provider] = choice
-			continue
-		}
-		var pool []string
-		for _, id := range inbound.Accounts {
+		load := map[string]int{}
+		var accounts []string
+		for _, id := range pool {
 			if providers[id] == provider {
-				pool = append(pool, id)
+				if _, dup := load[id]; !dup {
+					accounts = append(accounts, id)
+				}
+				load[id] = 0
 			}
 		}
-		if id := mrttPick(sub, pool); id != "" {
-			result[provider] = id
+		var auto []string
+		explicit := 0
+		for _, sub := range subs {
+			choice := cfg.Users[sub][provider]
+			switch {
+			case choice == "-":
+			case choice != "" && providers[choice] == provider:
+				result[sub][provider] = choice
+				if _, inPool := load[choice]; inPool {
+					load[choice]++
+					explicit++
+				}
+			default:
+				auto = append(auto, sub)
+			}
+		}
+		if len(accounts) == 0 || len(auto) == 0 {
+			continue
+		}
+		limit := (explicit + len(auto) + len(accounts) - 1) / len(accounts)
+		sort.Strings(auto)
+		for _, sub := range auto {
+			ranked := append([]string(nil), accounts...)
+			score := func(id string) string {
+				sum := sha256.Sum256([]byte(sub + "\x00" + id))
+				return hex.EncodeToString(sum[:])
+			}
+			sort.Slice(ranked, func(i, j int) bool { return score(ranked[i]) > score(ranked[j]) })
+			for _, id := range ranked {
+				if load[id] < limit {
+					result[sub][provider] = id
+					load[id]++
+					break
+				}
+			}
+		}
+	}
+	for sub, assigned := range result {
+		if len(assigned) == 0 {
+			delete(result, sub)
 		}
 	}
 	return result
@@ -405,11 +445,7 @@ func mrttLabPayloads() (map[string]mrttLabPayload, map[string]mrttInbound, error
 	for _, inbound := range mrttInbounds() {
 		lab := cfg.Inbounds[inbound.Key]
 		p := mrttLabPayload{Op: "mrtt-lab", Protocol: "mrtt", Accounts: map[string]mrttPushAccount{}, Users: map[string]map[string]string{}, Provider: lab.Provider}
-		for _, sub := range members[inbound.Key] {
-			assigned := mrttAssign(sub, lab, cfg, providers)
-			if len(assigned) == 0 {
-				continue
-			}
+		for sub, assigned := range mrttAssignInbound(members[inbound.Key], mrttPool(inbound.Key, cfg, providers), cfg, providers) {
 			p.Users[sub] = assigned
 			for provider, id := range assigned {
 				p.Accounts[id] = mrttPushAccount{Provider: provider, Record: records[id]}
@@ -825,14 +861,15 @@ func (a *App) mrttLabState(w http.ResponseWriter) {
 	inbounds := []inboundRow{}
 	for _, inbound := range mrttInbounds() {
 		lab := cfg.Inbounds[inbound.Key]
-		row := inboundRow{mrttInbound: inbound, Accounts: lab.Accounts, Provider: lab.Provider, Users: []map[string]string{}}
+		row := inboundRow{mrttInbound: inbound, Accounts: mrttPool(inbound.Key, cfg, providers), Provider: lab.Provider, Users: []map[string]string{}}
 		if row.Accounts == nil {
 			row.Accounts = []string{}
 		}
 		subs := append([]string(nil), members[inbound.Key]...)
 		sort.Strings(subs)
+		assignments := mrttAssignInbound(subs, row.Accounts, cfg, providers)
 		for _, sub := range subs {
-			assigned := mrttAssign(sub, lab, cfg, providers)
+			assigned := assignments[sub]
 			for _, id := range assigned {
 				usage[id]++
 			}
