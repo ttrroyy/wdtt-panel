@@ -58,6 +58,9 @@ type mrttRecord struct {
 	UserAgent      map[string]string `json:"user_agent,omitempty"`
 	ConversationID string            `json:"conversation_id,omitempty"`
 	GroupID        string            `json:"group_id,omitempty"`
+	// VK only: the session cookies. VK binds a token to the IP that took it, so the panel and every node
+	// take their own token from the session (act=web_token) instead of the one from the admin's browser.
+	Cookies string `json:"cookies,omitempty"`
 }
 
 func (r mrttRecord) provider() (string, error) {
@@ -66,6 +69,9 @@ func (r mrttRecord) provider() (string, error) {
 	}
 	if r.ConversationID != "" && !mrttConvIDRe.MatchString(r.ConversationID) {
 		return "", errors.New("некорректный conversation_id")
+	}
+	if len(r.Cookies) > 16384 || strings.ContainsAny(r.Cookies, "\r\n") || r.Cookies != "" && r.Transport != "vk" {
+		return "", errors.New("некорректная сессия VK в записи")
 	}
 	if r.Transport == "vk" {
 		if r.GroupID != "" || len(r.UserAgent) != 0 {
@@ -672,12 +678,24 @@ func (a *App) handleMRTTLab(w http.ResponseWriter, r *http.Request) {
 		if err = vkCheckCallToken(token); err != nil {
 			break
 		}
-		device := make([]byte, 16)
-		_, _ = rand.Read(device)
-		device[6], device[8] = device[6]&0x0f|0x40, device[8]&0x3f|0x80
-		id := hex.EncodeToString(device)
-		_, err = mrttSaveAccount(in.ID, in.Label, mrttRecord{Transport: "vk", Token: token,
-			DeviceID: id[:8] + "-" + id[8:12] + "-" + id[12:16] + "-" + id[16:20] + "-" + id[20:]})
+		_, err = mrttSaveAccount(in.ID, in.Label, mrttRecord{Transport: "vk", Token: token, DeviceID: mrttNewDeviceID()})
+	case "vk-session":
+		// The extension's VK session: this VPS takes its own token, as each node will (a token from the
+		// admin's browser fails here with «access_token was given to another ip address»).
+		cookies := strings.TrimSpace(in.Text)
+		if len(cookies) > 16384 || strings.ContainsAny(cookies, "\r\n") || !strings.Contains(cookies, "remixsid=") {
+			err = errors.New("нет сессии VK: войдите в VK в окне расширения заново")
+			break
+		}
+		var token string
+		if token, err = vkWebToken(cookies); err != nil {
+			err = errors.New("VK не выдал токен этой VPS по сессии: " + err.Error())
+			break
+		}
+		if err = vkCheckCallToken(token); err != nil {
+			break
+		}
+		_, err = mrttSaveAccount(in.ID, in.Label, mrttRecord{Transport: "vk", Token: token, Cookies: cookies, DeviceID: mrttNewDeviceID()})
 	case "import":
 		var record mrttRecord
 		if err = json.Unmarshal(in.Record, &record); err != nil {
@@ -756,6 +774,15 @@ func (a *App) handleMRTTLab(w http.ResponseWriter, r *http.Request) {
 	}
 	mrttLabNotify()
 	a.mrttLabState(w)
+}
+
+// A random UUID v4 for a new VK account's calls.
+func mrttNewDeviceID() string {
+	device := make([]byte, 16)
+	_, _ = rand.Read(device)
+	device[6], device[8] = device[6]&0x0f|0x40, device[8]&0x3f|0x80
+	id := hex.EncodeToString(device)
+	return id[:8] + "-" + id[8:12] + "-" + id[12:16] + "-" + id[16:20] + "-" + id[20:]
 }
 
 func mrttWithout(list []string, id string) []string {

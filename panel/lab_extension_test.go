@@ -53,7 +53,9 @@ func TestLabExtensionIsBoundToThePanel(t *testing.T) {
 	// The scheme of proxy-turn-vk-android: m.vk.ru routes, remixsid, act=web_token without windows, oauth.vk.com last.
 	bg := files["wdtt-panel-login/background.js"]
 	for _, want := range []string{"'https://m.vk.ru/login', 'https://m.vk.ru/', 'https://vk.ru/login'", "name: 'remixsid'",
-		"/?act=web_token", "app_id: '6287487'", "https://oauth.vk.com/authorize?client_id=6287487&display=mobile", "state=wdtt"} {
+		"/?act=web_token", "app_id: '6287487'", "https://oauth.vk.com/authorize?client_id=6287487&display=mobile", "state=wdtt",
+		// VK binds a token to its IP: the panel gets the session cookies and takes its own token.
+		"chrome.cookies.getAll({domain})", "cookies: await vkSessionCookies()"} {
 		if !strings.Contains(bg, want) {
 			t.Fatal("VK scheme differs from proxy-turn-vk-android:", want)
 		}

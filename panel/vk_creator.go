@@ -71,6 +71,10 @@ func vkCreatorToken() (string, error) {
 		if err != nil {
 			return "", err
 		}
+		// A token from the admin's browser is bound to its IP; the session gives this VPS its own.
+		if record.Cookies != "" {
+			return vkWebToken(record.Cookies)
+		}
 		return record.Token, nil
 	}
 	if ok, hint, _, _ := vkCookiesStatus(); !ok {

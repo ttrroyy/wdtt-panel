@@ -202,7 +202,7 @@ const app=new Vue({el:'#app',delimiters:['[[',']]'],data:{themeSwitcher,basePath
   if(msg.error){this.login.error=msg.error;return}
   this.login.saving=true;
   const name=msg.provider==='vk'?'VK':'MAX',id=this.nextID(msg.provider);
-  const body=msg.provider==='vk'?{op:'vk-token',id,label:'',text:msg.token}:{op:'import',id,label:'',record:msg.record};
+  const body=msg.provider==='vk'?(msg.cookies?{op:'vk-session',id,label:'',text:msg.cookies}:{op:'vk-token',id,label:'',text:msg.token}):{op:'import',id,label:'',record:msg.record};
   try{this.apply(await fleetRequest('mrtt-lab',body));this.login.visible=false;this.$message.success('Аккаунт '+name+' добавлен')}
   catch(e){this.login.error='Аккаунт не сохранён: '+e.message}
   this.login.saving=false;

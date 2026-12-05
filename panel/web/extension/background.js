@@ -18,6 +18,18 @@ async function vkRemixSid() {
   }
   return '';
 }
+// The VK session for the panel: VK binds a token to the IP that took it, so the panel and its nodes take
+// their own tokens from these cookies (act=web_token) instead of using the one taken in this browser.
+async function vkSessionCookies() {
+  for (const domain of VK_WEB_DOMAINS) {
+    const all = await chrome.cookies.getAll({domain}).catch(() => []);
+    if (!all.some(c => c.name === 'remixsid' && c.value.trim().length >= 8)) continue;
+    const seen = new Set();
+    return all.filter(c => !seen.has(c.name) && seen.add(c.name) && !/[;\r\n]/.test(c.value))
+      .map(c => c.name + '=' + c.value).join('; ');
+  }
+  return '';
+}
 function onVkLoginFlow(url) {
   const u = String(url || '').toLowerCase();
   return (u.includes('id.vk.com') || u.includes('id.vk.ru')) && (u.includes('authorize') || u.includes('login') || u.includes('auth'));
@@ -125,7 +137,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       const [res] = await chrome.scripting.executeScript({target: {tabId: sender.tab.id}, world: 'MAIN', func: vkWebToken, args: [domain]}).catch(() => [{}]);
       const token = res && res.result;
       if (token) {
-        await finish(sender.tab.id, {token}, 0);
+        await finish(sender.tab.id, {token, cookies: await vkSessionCookies()}, 0);
         return reply({});
       }
       const again = await logins();
@@ -146,7 +158,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (msg.op === 'vk' && login.provider === 'vk') {
       const params = new URLSearchParams(String(msg.hash || '').replace(/^#/, ''));
       const token = params.get('access_token');
-      if (token) await finish(sender.tab.id, {token}, 0);
+      if (token) await finish(sender.tab.id, {token, cookies: await vkSessionCookies()}, 0);
       else await finish(sender.tab.id, {error: 'VK не выдал доступ: ' + (params.get('error_description') || params.get('error') || 'вход отменён')}, 0);
       return reply({});
     }
