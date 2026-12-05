@@ -26,6 +26,7 @@ import preflight
 
 ROOT = Path(os.environ.get('WDTT_PROTOCOL_DIR', '/etc/wdtt/protocols'))
 BIN = Path('/usr/local/lib/wdtt/protocols')
+WORKSPACE_HOST = 'calls.myteam.mail.ru'
 PROFILES = {
     'wdtt': {'name': 'WDTT', 'port': 56000, 'pool': 66, 'index': 0, 'ifaces': ['wdtt0', 'wdtt-raw']},
     'qwdtt': {'name': 'qWDTT', 'port': 56100, 'pool': 67, 'index': 1, 'ifaces': ['wdtt0', 'wdttraw0']},
@@ -510,7 +511,11 @@ def display_users(name):
             payload['wg']=row['wg_config'];payload['listen']=f'127.0.0.1:{cfg["client_port"]}'
             if cfg['obf_profile']!='none':payload.update(obf=cfg['obf_profile'],key=cfg['obf_key'],timing=cfg['obf_timing_ms'])
             hashes=[value.strip() for value in meta.get('vk_hash','').split(',') if value.strip()]
-            if hashes: payload['vk']=','.join(value if '://' in value else 'https://vk.com/call/join/'+value for value in hashes)
+            links=[value if '://' in value else 'https://vk.com/call/join/'+value for value in hashes]
+            # FreeTurn 5.1: guest links of VK WorkSpace take their own provider and cannot share a config with VK links.
+            workspace=[value for value in links if urllib.parse.urlsplit(value).hostname==WORKSPACE_HOST]
+            if workspace:links=workspace;payload['provider']='workspace'
+            if links: payload['vk']=','.join(links)
             row['link']='freeturn://'+base64.urlsafe_b64encode(json.dumps(payload,separators=(',',':'),ensure_ascii=False).encode()).decode().rstrip('=')
     if name=='mrtt' and rows:
         with locked():

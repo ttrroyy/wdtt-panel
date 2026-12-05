@@ -240,6 +240,18 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(payload['wg'],row['wg_config'])
         self.assertIn('DNS = 8.8.8.8',payload['wg'])
         self.assertEqual(payload['cid'],'client-id')
+        self.assertEqual(payload['provider'],'vk')
+
+    def test_freeturn_workspace_links_take_their_own_provider(self):
+        folder=p.directory('freeturn');folder.mkdir(parents=True);(folder/'wg-public').write_text('server-public')
+        meta={'private_key':'private','ip':'10.72.0.2','public_key':'public','name':'User',
+              'vk_hash':'abc123,https://calls.myteam.mail.ru/join/Guest_1'}
+        with p.locked():
+            state=p.state();state['users']['freeturn']={'client-id':meta};p.save(state)
+        with patch.object(p,'users',return_value=[dict(meta,password='client-id')]), patch.object(p,'settings',return_value={'host':'vpn.example','secret':'owner','obf_key':'key'}):
+            row=p.display_users('freeturn')[0]
+        payload=json.loads(base64.urlsafe_b64decode(row['link'][len('freeturn://'):]+'==='))
+        self.assertEqual((payload['provider'],payload['vk']),('workspace','https://calls.myteam.mail.ru/join/Guest_1'))
 
     def test_profile_settings_validate_before_write_and_keep_secrets(self):
         folder=p.directory('qwdtt');folder.mkdir(parents=True)
