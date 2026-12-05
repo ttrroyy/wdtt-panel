@@ -2,15 +2,35 @@
 // as the MRTT app opens its WebView, and hands the account back to that panel only.
 importScripts('config.js');
 
-// As the phone app, which signs in fine: vk.ru domains and no revoke parameter. With revoke
-// VK ID shows «Продолжить как …», and that button ends on oauth.vk.ru with HTTP 405.
-const VK_URL = 'https://oauth.vk.ru/authorize?client_id=6287487&display=mobile&redirect_uri=' +
-  encodeURIComponent('https://oauth.vk.ru/blank.html') + '&response_type=token&scope=messages&state=mrtt&v=5.199';
-const MAX_URL = 'https://web.max.ru/';
-// The MRTT app's VK scheme: VK ID answers «Unknown method passed» when sign-in starts in client 6287487's
-// OAuth window, so the window signs in on m.vk.ru first (the next route after that error) and then asks for access.
+// VK as in proxy-turn-vk-android 1.4.6: sign in on m.vk.ru (the next route and fresh cookies after
+// «Unknown method passed»), then take the token without windows the way vk.com itself does (act=web_token);
+// the OAuth window of client 6287487 on oauth.vk.com is only the last resort.
 const VK_ROUTES = ['https://m.vk.ru/login', 'https://m.vk.ru/', 'https://vk.ru/login'];
-const VK_SIGNED_IN = /^\/(feed|im|al_feed\.php|id\d+)(\/|$)/;
+const VK_WEB_DOMAINS = ['vk.ru', 'vk.com'];
+const VK_OAUTH_URL = 'https://oauth.vk.com/authorize?client_id=6287487&display=mobile&redirect_uri=' +
+  encodeURIComponent('https://oauth.vk.com/blank.html') + '&response_type=token&scope=messages&state=wdtt&v=5.199';
+const MAX_URL = 'https://web.max.ru/';
+
+async function vkRemixSid() {
+  for (const url of ['https://vk.com', 'https://vk.ru', 'https://m.vk.com', 'https://m.vk.ru', 'https://id.vk.com', 'https://id.vk.ru']) {
+    const c = await chrome.cookies.get({url, name: 'remixsid'}).catch(() => null);
+    if (c && c.value.trim()) return c.value.trim();
+  }
+  return '';
+}
+function onVkLoginFlow(url) {
+  const u = String(url || '').toLowerCase();
+  return (u.includes('id.vk.com') || u.includes('id.vk.ru')) && (u.includes('authorize') || u.includes('login') || u.includes('auth'));
+}
+// Runs inside the vk.ru (vk.com) page, so login.<domain> gets the session cookies and the page's own origin.
+async function vkWebToken(domain) {
+  try {
+    const r = await fetch('https://login.' + domain + '/?act=web_token', {method: 'POST', credentials: 'include',
+      body: new URLSearchParams({version: '1', app_id: '6287487', access_token: ''})});
+    const j = await r.json();
+    return (j && j.data && j.data.access_token) || '';
+  } catch (e) { return ''; }
+}
 
 // The worker sleeps between events, so the open sign-in windows live in session storage, keyed by their tab.
 async function logins() { return (await chrome.storage.session.get('logins')).logins || {}; }
@@ -72,19 +92,54 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (msg.op === 'max-hello') return reply({login: !!(login && login.provider === 'max')});
     if (!login) return reply({});
     if (msg.op === 'vk-page' && login.provider === 'vk') {
-      if (login.authorizing) return reply({});
       const all = await logins();
       const own = all[sender.tab.id];
-      if (!own) return reply({});
-      const route = own.route || 0;
-      if (msg.error && route < VK_ROUTES.length - 1) {
-        own.route = route + 1;
+      if (!own || own.stage === 'oauth') return reply({});
+      const host = String(msg.host || '');
+      if (!own.stage) {
+        const route = own.route || 0;
+        if (msg.error) {
+          if (route >= VK_ROUTES.length - 1) {
+            await finish(sender.tab.id, {error: 'VK не пускает: Unknown method passed'}, 0);
+            return reply({});
+          }
+          own.route = route + 1;
+          await saveLogins(all);
+          await chrome.browsingData.remove({origins: ['https://vk.ru', 'https://vk.com', 'https://m.vk.ru', 'https://m.vk.com',
+            'https://id.vk.ru', 'https://id.vk.com', 'https://login.vk.ru', 'https://login.vk.com']}, {cookies: true}).catch(() => {});
+          await chrome.tabs.update(sender.tab.id, {url: VK_ROUTES[own.route]});
+          return reply({});
+        }
+        if ((await vkRemixSid()).length < 8 || onVkLoginFlow(sender.tab.url || 'https://' + host + msg.path)) return reply({});
+        own.stage = 'web';
+        own.web = 0;
         await saveLogins(all);
-        await chrome.tabs.update(sender.tab.id, {url: VK_ROUTES[own.route]});
-      } else if (!msg.error && /^(m\.)?vk\.(ru|com)$/.test(String(msg.host || '')) && VK_SIGNED_IN.test(String(msg.path || ''))) {
-        own.authorizing = true;
-        await saveLogins(all);
-        await chrome.tabs.update(sender.tab.id, {url: VK_URL});
+        await chrome.tabs.update(sender.tab.id, {url: 'https://' + VK_WEB_DOMAINS[0] + '/'});
+        return reply({});
+      }
+      // stage 'web': the token is asked from the page of the domain it belongs to.
+      const domain = VK_WEB_DOMAINS[own.web || 0];
+      if (host !== domain || own.asking) return reply({});
+      own.asking = true;
+      await saveLogins(all);
+      const [res] = await chrome.scripting.executeScript({target: {tabId: sender.tab.id}, world: 'MAIN', func: vkWebToken, args: [domain]}).catch(() => [{}]);
+      const token = res && res.result;
+      if (token) {
+        await finish(sender.tab.id, {token}, 0);
+        return reply({});
+      }
+      const again = await logins();
+      const cur = again[sender.tab.id];
+      if (!cur) return reply({});
+      cur.asking = false;
+      if ((cur.web || 0) + 1 < VK_WEB_DOMAINS.length) {
+        cur.web = (cur.web || 0) + 1;
+        await saveLogins(again);
+        await chrome.tabs.update(sender.tab.id, {url: 'https://' + VK_WEB_DOMAINS[cur.web] + '/'});
+      } else {
+        cur.stage = 'oauth';
+        await saveLogins(again);
+        await chrome.tabs.update(sender.tab.id, {url: VK_OAUTH_URL});
       }
       return reply({});
     }

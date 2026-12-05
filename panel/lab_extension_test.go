@@ -50,13 +50,20 @@ func TestLabExtensionIsBoundToThePanel(t *testing.T) {
 	if bg := files["wdtt-panel-login/background.js"]; !strings.Contains(bg, "provider === 'vk' ? VK_ROUTES[0]") || !strings.Contains(bg, "op === 'vk-page'") {
 		t.Fatal("VK sign-in must start on vk.ru before the OAuth window")
 	}
-	// revoke=1 brings VK ID's «Продолжить как …», which ends on oauth.vk.ru with HTTP 405.
-	if bg := files["wdtt-panel-login/background.js"]; strings.Contains(bg, "revoke=1") || !strings.Contains(bg, "https://oauth.vk.ru/authorize?") {
-		t.Fatal("VK OAuth window must be oauth.vk.ru without revoke=1")
+	// The scheme of proxy-turn-vk-android: m.vk.ru routes, remixsid, act=web_token without windows, oauth.vk.com last.
+	bg := files["wdtt-panel-login/background.js"]
+	for _, want := range []string{"'https://m.vk.ru/login', 'https://m.vk.ru/', 'https://vk.ru/login'", "name: 'remixsid'",
+		"/?act=web_token", "app_id: '6287487'", "https://oauth.vk.com/authorize?client_id=6287487&display=mobile", "state=wdtt"} {
+		if !strings.Contains(bg, want) {
+			t.Fatal("VK scheme differs from proxy-turn-vk-android:", want)
+		}
 	}
-	// The same VK scheme as the MRTT app: m.vk.ru first, display=mobile, the next route after «Unknown method passed».
-	if bg := files["wdtt-panel-login/background.js"]; !strings.Contains(bg, "'https://m.vk.ru/login', 'https://m.vk.ru/', 'https://vk.ru/login'") || !strings.Contains(bg, "display=mobile") {
-		t.Fatal("VK sign-in routes differ from the MRTT app")
+	// revoke=1 and the oauth.vk.ru window bring VK ID's «Продолжить как …», which ends with HTTP 405.
+	if strings.Contains(bg, "revoke=1") || strings.Contains(bg, "oauth.vk.ru/authorize") {
+		t.Fatal("VK token must not come from the oauth.vk.ru window")
+	}
+	if !strings.Contains(files["wdtt-panel-login/manifest.json"], `"https://*.vk.ru/*"`) || !strings.Contains(files["wdtt-panel-login/manifest.json"], `"cookies"`) {
+		t.Fatal("extension needs vk.ru cookies and pages for the web token")
 	}
 	if !strings.Contains(files["wdtt-panel-login/vkpage.js"], "unknown method") {
 		t.Fatal("vkpage.js must report VK ID's «Unknown method passed»")
