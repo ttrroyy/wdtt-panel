@@ -29,7 +29,7 @@ func labExtensionFiles(t *testing.T, origin string) map[string]string {
 
 func TestLabExtensionIsBoundToThePanel(t *testing.T) {
 	files := labExtensionFiles(t, "http://127.0.0.1:2860")
-	for _, name := range []string{"manifest.json", "background.js", "panel.js", "vk.js", "max.js", "config.js", "icon-128.png"} {
+	for _, name := range []string{"manifest.json", "background.js", "panel.js", "vk.js", "vkpage.js", "max.js", "config.js", "icon-128.png"} {
 		if _, ok := files["wdtt-panel-login/"+name]; !ok {
 			t.Fatal("missing", name)
 		}
@@ -45,6 +45,10 @@ func TestLabExtensionIsBoundToThePanel(t *testing.T) {
 	}
 	if manifest.HostPermissions[0] != "http://127.0.0.1/*" || manifest.ContentScripts[0].Matches[0] != "http://127.0.0.1/*" {
 		t.Fatal(manifest)
+	}
+	// VK ID fails with «Unknown method passed» when sign-in starts in the OAuth window of client 6287487.
+	if bg := files["wdtt-panel-login/background.js"]; !strings.Contains(bg, "provider === 'vk' ? VK_HOME") || !strings.Contains(bg, "op === 'vk-page'") {
+		t.Fatal("VK sign-in must start on vk.com before the OAuth window")
 	}
 	if !strings.Contains(files["wdtt-panel-login/config.js"], `WDTT_PANEL_ORIGIN = "http://127.0.0.1:2860"`) {
 		t.Fatal(files["wdtt-panel-login/config.js"])

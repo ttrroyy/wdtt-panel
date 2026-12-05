@@ -5,6 +5,10 @@ importScripts('config.js');
 const VK_URL = 'https://oauth.vk.com/authorize?client_id=6287487&display=page&redirect_uri=' +
   encodeURIComponent('https://oauth.vk.com/blank.html') + '&response_type=token&scope=messages&state=mrtt&revoke=1&v=5.199';
 const MAX_URL = 'https://web.max.ru/';
+// VK ID answers «Unknown method passed» when the sign-in starts in client 6287487's OAuth window:
+// the window signs in on vk.com first (or finds the browser already signed in) and only then asks for access.
+const VK_HOME = 'https://vk.com/feed';
+const VK_SIGNED_IN = /^\/(feed|im|al_feed\.php|id\d+)(\/|$)/;
 
 // The worker sleeps between events, so the open sign-in windows live in session storage, keyed by their tab.
 async function logins() { return (await chrome.storage.session.get('logins')).logins || {}; }
@@ -37,7 +41,7 @@ async function open(provider, nonce, sender) {
     delete all[tabId];
     chrome.windows.remove(login.windowId).catch(() => {});
   }
-  const win = await chrome.windows.create({url: provider === 'vk' ? VK_URL : MAX_URL, type: 'popup', width: 520, height: 820, focused: true});
+  const win = await chrome.windows.create({url: provider === 'vk' ? VK_HOME : MAX_URL, type: 'popup', width: 520, height: 820, focused: true});
   all[win.tabs[0].id] = {provider, nonce, panelTab: sender.tab.id, panelFrame: sender.frameId, windowId: win.id};
   await saveLogins(all);
 }
@@ -65,6 +69,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     const login = sender.tab && (await logins())[sender.tab.id];
     if (msg.op === 'max-hello') return reply({login: !!(login && login.provider === 'max')});
     if (!login) return reply({});
+    if (msg.op === 'vk-page' && login.provider === 'vk') {
+      if (!login.authorizing && VK_SIGNED_IN.test(String(msg.path || ''))) {
+        const all = await logins();
+        if (all[sender.tab.id]) { all[sender.tab.id].authorizing = true; await saveLogins(all); }
+        await chrome.tabs.update(sender.tab.id, {url: VK_URL});
+      }
+      return reply({});
+    }
     if (msg.op === 'vk' && login.provider === 'vk') {
       const params = new URLSearchParams(String(msg.hash || '').replace(/^#/, ''));
       const token = params.get('access_token');

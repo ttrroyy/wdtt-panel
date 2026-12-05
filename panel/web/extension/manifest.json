@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "wdtt-panel: логин VK и MAX",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Вход в VK и MAX для лаборатории аккаунтов панели wdtt-panel.",
   "icons": {"16": "icon-16.png", "32": "icon-32.png", "48": "icon-48.png", "128": "icon-128.png"},
   "action": {"default_title": "wdtt-panel: логин VK и MAX", "default_icon": {"16": "icon-16.png", "32": "icon-32.png"}},
@@ -11,6 +11,7 @@
   "content_scripts": [
     {"matches": ["__PANEL_MATCH__"], "js": ["config.js", "panel.js"], "run_at": "document_start"},
     {"matches": ["https://oauth.vk.com/blank.html*", "https://oauth.vk.ru/blank.html*"], "js": ["vk.js"], "run_at": "document_start"},
+    {"matches": ["https://vk.com/*", "https://vk.ru/*"], "js": ["vkpage.js"], "run_at": "document_idle"},
     {"matches": ["https://web.max.ru/*"], "js": ["max.js"], "run_at": "document_idle"}
   ]
 }
