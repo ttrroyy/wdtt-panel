@@ -2,7 +2,7 @@
 // as the MRTT app opens its WebView, and hands the account back to that panel only.
 importScripts('config.js');
 
-// As Rawline 1.1.8 on the phone, which signs in fine: vk.ru domains and no revoke=1. With revoke=1
+// As the phone app, which signs in fine: vk.ru domains and no revoke parameter. With revoke
 // VK ID shows «Продолжить как …», and that button ends on oauth.vk.ru with HTTP 405.
 const VK_URL = 'https://oauth.vk.ru/authorize?client_id=6287487&display=page&redirect_uri=' +
   encodeURIComponent('https://oauth.vk.ru/blank.html') + '&response_type=token&scope=messages&state=mrtt&v=5.199';
