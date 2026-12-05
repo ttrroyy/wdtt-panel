@@ -2,12 +2,14 @@
 // as the MRTT app opens its WebView, and hands the account back to that panel only.
 importScripts('config.js');
 
-const VK_URL = 'https://oauth.vk.com/authorize?client_id=6287487&display=page&redirect_uri=' +
-  encodeURIComponent('https://oauth.vk.com/blank.html') + '&response_type=token&scope=messages&state=mrtt&revoke=1&v=5.199';
+// As Rawline 1.1.8 on the phone, which signs in fine: vk.ru domains and no revoke=1. With revoke=1
+// VK ID shows «Продолжить как …», and that button ends on oauth.vk.ru with HTTP 405.
+const VK_URL = 'https://oauth.vk.ru/authorize?client_id=6287487&display=page&redirect_uri=' +
+  encodeURIComponent('https://oauth.vk.ru/blank.html') + '&response_type=token&scope=messages&state=mrtt&v=5.199';
 const MAX_URL = 'https://web.max.ru/';
 // VK ID answers «Unknown method passed» when the sign-in starts in client 6287487's OAuth window:
 // the window signs in on vk.com first (or finds the browser already signed in) and only then asks for access.
-const VK_HOME = 'https://vk.com/feed';
+const VK_HOME = 'https://vk.ru/feed';
 const VK_SIGNED_IN = /^\/(feed|im|al_feed\.php|id\d+)(\/|$)/;
 
 // The worker sleeps between events, so the open sign-in windows live in session storage, keyed by their tab.

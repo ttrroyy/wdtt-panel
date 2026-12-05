@@ -48,7 +48,11 @@ func TestLabExtensionIsBoundToThePanel(t *testing.T) {
 	}
 	// VK ID fails with «Unknown method passed» when sign-in starts in the OAuth window of client 6287487.
 	if bg := files["wdtt-panel-login/background.js"]; !strings.Contains(bg, "provider === 'vk' ? VK_HOME") || !strings.Contains(bg, "op === 'vk-page'") {
-		t.Fatal("VK sign-in must start on vk.com before the OAuth window")
+		t.Fatal("VK sign-in must start on vk.ru before the OAuth window")
+	}
+	// revoke=1 brings VK ID's «Продолжить как …», which ends on oauth.vk.ru with HTTP 405.
+	if bg := files["wdtt-panel-login/background.js"]; strings.Contains(bg, "revoke=1") || !strings.Contains(bg, "https://oauth.vk.ru/authorize?") {
+		t.Fatal("VK OAuth window must be oauth.vk.ru without revoke=1")
 	}
 	if !strings.Contains(files["wdtt-panel-login/config.js"], `WDTT_PANEL_ORIGIN = "http://127.0.0.1:2860"`) {
 		t.Fatal(files["wdtt-panel-login/config.js"])

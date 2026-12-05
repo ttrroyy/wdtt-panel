@@ -130,6 +130,13 @@
             message='{{ i18n "secAlertTitle" }}' color="red"
             description='{{ i18n "secAlertSsl" }}' show-icon closable>
           </a-alert>
+        <a-alert type="info" v-if="updateVersion" :style="{ marginBottom: '10px' }" show-icon closable
+            :message="'Вышло обновление панели ' + updateVersion">
+          <template slot="description">
+            Сейчас установлена v[[ curPanelVersionText ]].
+            <a-button type="primary" size="small" :style="{ marginLeft: '8px' }" @click="openSelectPanelVersion">Обновить</a-button>
+          </template>
+        </a-alert>
         <a-row class="dashboard-grid" :gutter="isMobile ? 8 : 16">
               <a-col :span="24">
                 <a-card hoverable>
@@ -993,6 +1000,14 @@
   };
 
   const curPanelVersion = '{{ .cur_ver }}';
+  // The newest release tag above the running version, or '' when it is already the newest.
+  function newerPanelVersion(tags, current) {
+    const parse = v => String(v || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+    const newer = (a, b) => { const x = parse(a), y = parse(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+    let best = '';
+    for (const tag of tags || []) if (newer(tag, best || current)) best = tag;
+    return best;
+  }
 
   const panelVersionModal = {
     visible: false,
@@ -1177,6 +1192,8 @@
       backupModal,
       loadingTip: '{{ i18n "loading"}}',
       showAlert: false,
+      updateVersion: '',
+      curPanelVersionText: String(curPanelVersion).replace(/^v/i, ''),
       showIp: false,
       ipLimitEnable: false,
       dashboardPollMs: 2000,
@@ -1328,6 +1345,20 @@
         const v = String(version || '').replace(/^v/i, '');
         const cur = String(curPanelVersion || '').replace(/^v/i, '');
         return v !== '' && v === cur;
+      },
+      // As in 3x-ui: a banner when GitHub has a newer panel release; checked once per browser session, silently.
+      async checkPanelUpdate() {
+        let tags = null;
+        try { tags = JSON.parse(sessionStorage.getItem('wdtt-panel-releases') || 'null'); } catch (_) {}
+        if (!Array.isArray(tags)) {
+          try {
+            const resp = await axios.get('/panel/api/server/getPanelVersion');
+            if (!resp.data || !resp.data.success || !Array.isArray(resp.data.obj)) return;
+            tags = resp.data.obj;
+            sessionStorage.setItem('wdtt-panel-releases', JSON.stringify(tags));
+          } catch (_) { return; }
+        }
+        this.updateVersion = newerPanelVersion(tags, curPanelVersion);
       },
       async openSelectPanelVersion() {
         panelVersionModal.loading = true;
@@ -1703,6 +1734,7 @@
       if (window.location.protocol !== "https:") {
         this.showAlert = true;
       }
+      this.checkPanelUpdate();
 
       const settingsPromise = HttpUtil.get('/panel/setting/defaultSettings');
       await this.getStatus();

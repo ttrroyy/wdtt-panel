@@ -92,8 +92,24 @@ def local_api(payload):
     if not response.get('success'):raise ValueError(response.get('msg','Ошибка протокола'))
     return response['obj']
 
+def instance_id():
+    # Hosting images often share /etc/machine-id, so «the same VPS» is told by this install's own random id.
+    path=BASE/'instance-id'
+    if not path.exists():
+        BASE.mkdir(mode=0o700,parents=True,exist_ok=True);atomic_text(path,secrets.token_hex(16))
+    return path.read_text().strip()
+
+def atomic_text(path,text):
+    tmp=path.with_suffix('.tmp');tmp.write_text(text);os.chmod(tmp,0o600);os.replace(tmp,path)
+
+def duplicate_vps(nodes,instance,fingerprint):
+    if instance and instance==instance_id():return 'Нельзя привязать к панели её же VPS'
+    for n in nodes:
+        if (fingerprint and n.get('fingerprint')==fingerprint) or (instance and n.get('instance_id')==instance):return 'Эта VPS уже привязана'
+    return ''
+
 def snapshot():
-    return dict(machine_id=Path('/etc/machine-id').read_text().strip(),role=role(),profiles=local_api({'op':'list'}),
+    return dict(machine_id=Path('/etc/machine-id').read_text().strip(),instance_id=instance_id(),role=role(),profiles=local_api({'op':'list'}),
                 subscriptions=read(BASE/'protocol-subscriptions.json',{}),users=export_users(),
                 native_links=agent('links',{}),dns=read(BASE/'dns-router.json',{}),updated_at=int(time.time()))
 
@@ -192,16 +208,16 @@ def add_node(payload):
         try:
             os.write(writefd,password.encode()+b'\n');os.close(writefd);writefd=-1
             args=ssh_args(node);args[args.index('BatchMode=yes')]='BatchMode=no'
-            bootstrap="python3 -c 'import json,os,pathlib; p=pathlib.Path(\"/root/.ssh\");p.mkdir(mode=448,exist_ok=True);f=p/\"authorized_keys\";k=json.loads(input())[\"key\"];s=f.read_text() if f.exists() else \"\";f.write_text(s+(k+\"\\n\" if k not in s else \"\"));os.chmod(f,384);print(pathlib.Path(\"/etc/machine-id\").read_text().strip())'"
+            bootstrap="python3 -c 'import json,os,pathlib; p=pathlib.Path(\"/root/.ssh\");p.mkdir(mode=448,exist_ok=True);f=p/\"authorized_keys\";k=json.loads(input())[\"key\"];s=f.read_text() if f.exists() else \"\";f.write_text(s+(k+\"\\n\" if k not in s else \"\"));os.chmod(f,384);print(pathlib.Path(\"/etc/machine-id\").read_text().strip());q=pathlib.Path(\"/etc/wdtt/instance-id\");print(q.read_text().strip() if q.exists() else \"\")'"
             result=subprocess.run(['sshpass','-d',str(readfd)]+args+[bootstrap],input=json.dumps({'key':(folder/'key.pub').read_text().strip()}),pass_fds=(readfd,),capture_output=True,text=True,timeout=40)
             if result.returncode:raise ValueError('Не удалось подключиться по SSH: проверьте пароль root и порт')
-            machine=result.stdout.strip()
+            machine,_,instance=result.stdout.strip().partition('\n');instance=instance.strip()
         finally:
             os.close(readfd)
             if writefd!=-1:os.close(writefd)
         if not re.fullmatch('[a-f0-9]{32}',machine):raise ValueError('VPS не вернула корректный machine-id')
-        if machine==Path('/etc/machine-id').read_text().strip() or any(n['machine_id']==machine for n in s['nodes']):raise ValueError('Нельзя привязать эту же VPS повторно')
-        node['machine_id']=machine
+        if error:=duplicate_vps(s['nodes'],instance,fingerprint):raise ValueError(error)
+        node['machine_id']=machine;node['instance_id']=instance
         if payload.get('deploy'):
             # The web action has exactly one role: node. Shell text contains no user fields.
             bundle=CONTROLLER/'node-source.tar.gz'
@@ -234,9 +250,9 @@ def add_api_node(payload):
     machine=snap.get('machine_id','')
     with locked():
         s=state()
-        if machine==Path('/etc/machine-id').read_text().strip() or any(n['machine_id']==machine for n in s['nodes']):raise ValueError('Эта VPS уже привязана')
+        if error:=duplicate_vps(s['nodes'],snap.get('instance_id',''),''):raise ValueError(error)
         if not re.fullmatch('[a-f0-9]{32}',machine):raise ValueError('Некорректный machine-id ноды')
-        node['machine_id']=machine;node_directory(node).mkdir(mode=0o700,parents=True);adopt_users(node,snap);s['nodes'].append(node);atomic(ROOT/'state.json',s)
+        node['machine_id']=machine;node['instance_id']=snap.get('instance_id','');node_directory(node).mkdir(mode=0o700,parents=True);adopt_users(node,snap);s['nodes'].append(node);atomic(ROOT/'state.json',s)
     return public_node(node)
 
 def public_node(node):return {k:v for k,v in node.items() if k not in ('server_key','client_key','api_key')}

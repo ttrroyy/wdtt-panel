@@ -32,6 +32,19 @@ class FleetTests(unittest.TestCase):
         self.assertEqual(config['routing']['rules'][1]['inboundTag'],['vpn-node-n-one--wdtt'])
         self.assertNotIn('inbounds',result)
 
+    def test_cloned_images_with_one_machine_id_are_different_vps(self):
+        # Hosting images often share /etc/machine-id: only this install's id and the SSH host key tell VPS apart.
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.object(fleet,'BASE',Path(folder)):
+                own=fleet.instance_id()
+                self.assertEqual(own,fleet.instance_id())
+                nodes=[dict(machine_id='a'*32,fingerprint='SHA256:one',instance_id='b'*32)]
+                self.assertEqual(fleet.duplicate_vps(nodes,'','SHA256:two'),'')
+                self.assertEqual(fleet.duplicate_vps(nodes,'c'*32,'SHA256:two'),'')
+                self.assertIn('её же',fleet.duplicate_vps(nodes,own,'SHA256:two'))
+                self.assertIn('уже',fleet.duplicate_vps(nodes,'','SHA256:one'))
+                self.assertIn('уже',fleet.duplicate_vps(nodes,'b'*32,''))
+
     def test_node_api_keys_are_never_in_public_inventory(self):
         node=dict(id='n-one',api_key='secret',server_key='old-secret',client_key='old-secret',name='Node')
         public=fleet.public_node(node)
