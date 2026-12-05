@@ -26,7 +26,7 @@
   },
   "mrtt": {
     "repo": "ttrroyy/MRTT",
-    "revision": "2088a18298a1ce24190cff862dc14412d587f486",
+    "revision": "0d7a94a36c597f5e00686bf7d18ee16e84b4ff09",
     "pool": 75
   },
   "csqtt-2.5.3-community": {
@@ -47,7 +47,7 @@
   },
   "mdtt": {
     "repo": "ttrroyy/MRTT",
-    "revision": "2088a18298a1ce24190cff862dc14412d587f486",
+    "revision": "0d7a94a36c597f5e00686bf7d18ee16e84b4ff09",
     "pool": 75
   }
 }
