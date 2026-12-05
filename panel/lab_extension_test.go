@@ -47,12 +47,19 @@ func TestLabExtensionIsBoundToThePanel(t *testing.T) {
 		t.Fatal(manifest)
 	}
 	// VK ID fails with «Unknown method passed» when sign-in starts in the OAuth window of client 6287487.
-	if bg := files["wdtt-panel-login/background.js"]; !strings.Contains(bg, "provider === 'vk' ? VK_HOME") || !strings.Contains(bg, "op === 'vk-page'") {
+	if bg := files["wdtt-panel-login/background.js"]; !strings.Contains(bg, "provider === 'vk' ? VK_ROUTES[0]") || !strings.Contains(bg, "op === 'vk-page'") {
 		t.Fatal("VK sign-in must start on vk.ru before the OAuth window")
 	}
 	// revoke=1 brings VK ID's «Продолжить как …», which ends on oauth.vk.ru with HTTP 405.
 	if bg := files["wdtt-panel-login/background.js"]; strings.Contains(bg, "revoke=1") || !strings.Contains(bg, "https://oauth.vk.ru/authorize?") {
 		t.Fatal("VK OAuth window must be oauth.vk.ru without revoke=1")
+	}
+	// The same VK scheme as the MRTT app: m.vk.ru first, display=mobile, the next route after «Unknown method passed».
+	if bg := files["wdtt-panel-login/background.js"]; !strings.Contains(bg, "'https://m.vk.ru/login', 'https://m.vk.ru/', 'https://vk.ru/login'") || !strings.Contains(bg, "display=mobile") {
+		t.Fatal("VK sign-in routes differ from the MRTT app")
+	}
+	if !strings.Contains(files["wdtt-panel-login/vkpage.js"], "unknown method") {
+		t.Fatal("vkpage.js must report VK ID's «Unknown method passed»")
 	}
 	if !strings.Contains(files["wdtt-panel-login/config.js"], `WDTT_PANEL_ORIGIN = "http://127.0.0.1:2860"`) {
 		t.Fatal(files["wdtt-panel-login/config.js"])

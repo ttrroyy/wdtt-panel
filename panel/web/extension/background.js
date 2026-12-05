@@ -4,12 +4,12 @@ importScripts('config.js');
 
 // As the phone app, which signs in fine: vk.ru domains and no revoke parameter. With revoke
 // VK ID shows «Продолжить как …», and that button ends on oauth.vk.ru with HTTP 405.
-const VK_URL = 'https://oauth.vk.ru/authorize?client_id=6287487&display=page&redirect_uri=' +
+const VK_URL = 'https://oauth.vk.ru/authorize?client_id=6287487&display=mobile&redirect_uri=' +
   encodeURIComponent('https://oauth.vk.ru/blank.html') + '&response_type=token&scope=messages&state=mrtt&v=5.199';
 const MAX_URL = 'https://web.max.ru/';
-// VK ID answers «Unknown method passed» when the sign-in starts in client 6287487's OAuth window:
-// the window signs in on vk.com first (or finds the browser already signed in) and only then asks for access.
-const VK_HOME = 'https://vk.ru/feed';
+// The MRTT app's VK scheme: VK ID answers «Unknown method passed» when sign-in starts in client 6287487's
+// OAuth window, so the window signs in on m.vk.ru first (the next route after that error) and then asks for access.
+const VK_ROUTES = ['https://m.vk.ru/login', 'https://m.vk.ru/', 'https://vk.ru/login'];
 const VK_SIGNED_IN = /^\/(feed|im|al_feed\.php|id\d+)(\/|$)/;
 
 // The worker sleeps between events, so the open sign-in windows live in session storage, keyed by their tab.
@@ -43,7 +43,7 @@ async function open(provider, nonce, sender) {
     delete all[tabId];
     chrome.windows.remove(login.windowId).catch(() => {});
   }
-  const win = await chrome.windows.create({url: provider === 'vk' ? VK_HOME : MAX_URL, type: 'popup', width: 520, height: 820, focused: true});
+  const win = await chrome.windows.create({url: provider === 'vk' ? VK_ROUTES[0] : MAX_URL, type: 'popup', width: 520, height: 820, focused: true});
   all[win.tabs[0].id] = {provider, nonce, panelTab: sender.tab.id, panelFrame: sender.frameId, windowId: win.id};
   await saveLogins(all);
 }
@@ -72,9 +72,18 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (msg.op === 'max-hello') return reply({login: !!(login && login.provider === 'max')});
     if (!login) return reply({});
     if (msg.op === 'vk-page' && login.provider === 'vk') {
-      if (!login.authorizing && VK_SIGNED_IN.test(String(msg.path || ''))) {
-        const all = await logins();
-        if (all[sender.tab.id]) { all[sender.tab.id].authorizing = true; await saveLogins(all); }
+      if (login.authorizing) return reply({});
+      const all = await logins();
+      const own = all[sender.tab.id];
+      if (!own) return reply({});
+      const route = own.route || 0;
+      if (msg.error && route < VK_ROUTES.length - 1) {
+        own.route = route + 1;
+        await saveLogins(all);
+        await chrome.tabs.update(sender.tab.id, {url: VK_ROUTES[own.route]});
+      } else if (!msg.error && /^(m\.)?vk\.(ru|com)$/.test(String(msg.host || '')) && VK_SIGNED_IN.test(String(msg.path || ''))) {
+        own.authorizing = true;
+        await saveLogins(all);
         await chrome.tabs.update(sender.tab.id, {url: VK_URL});
       }
       return reply({});

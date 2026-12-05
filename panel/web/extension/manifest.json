@@ -11,7 +11,7 @@
   "content_scripts": [
     {"matches": ["__PANEL_MATCH__"], "js": ["config.js", "panel.js"], "run_at": "document_start"},
     {"matches": ["https://oauth.vk.com/blank.html*", "https://oauth.vk.ru/blank.html*"], "js": ["vk.js"], "run_at": "document_start"},
-    {"matches": ["https://vk.com/*", "https://vk.ru/*"], "js": ["vkpage.js"], "run_at": "document_idle"},
+    {"matches": ["https://vk.com/*", "https://vk.ru/*", "https://m.vk.ru/*", "https://m.vk.com/*", "https://id.vk.ru/*", "https://id.vk.com/*"], "js": ["vkpage.js"], "run_at": "document_idle"},
     {"matches": ["https://web.max.ru/*"], "js": ["max.js"], "run_at": "document_idle"}
   ]
 }
