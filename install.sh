@@ -99,6 +99,27 @@ fi
 export PATH="$WDTT_GO_DIR/bin:/root/.cargo/bin:$PATH"
 export GOPATH=${GOPATH:-/var/cache/wdtt-build/go} GOCACHE=${GOCACHE:-/var/cache/wdtt-build/go-build}
 export CARGO_HOME=${CARGO_HOME:-/root/.cargo} RUSTUP_HOME=${RUSTUP_HOME:-/root/.rustup}
+# On a 1 GB VPS the compiler is killed by the OOM killer on modernc.org/sqlite: build one package
+# at a time, collect garbage sooner and add a temporary swap file while building.
+BUILD_SWAP=
+if (( $(awk '/^MemTotal:/{print $2}' /proc/meminfo) < 2500000 )); then
+    export GOFLAGS="${GOFLAGS:+$GOFLAGS }-p=1" GOGC=50
+    if (( $(awk '/^(MemTotal|SwapTotal):/{s+=$2} END{print s}' /proc/meminfo) < 3000000 )); then
+        BUILD_SWAP=/var/cache/wdtt-build/swapfile
+        install -d /var/cache/wdtt-build
+        swapoff "$BUILD_SWAP" 2>/dev/null || true
+        rm -f -- "$BUILD_SWAP"
+        # dd, not fallocate: swapon refuses preallocated files on some file systems.
+        if dd if=/dev/zero of="$BUILD_SWAP" bs=1M count=2048 status=none 2>/dev/null &&
+            chmod 600 "$BUILD_SWAP" && mkswap "$BUILD_SWAP" >/dev/null && swapon "$BUILD_SWAP" 2>/dev/null; then
+            trap 'swapoff "$BUILD_SWAP" 2>/dev/null || true; rm -f -- "$BUILD_SWAP"' EXIT
+        else
+            # Containers (OpenVZ, LXC) do not allow swapon: build without it.
+            rm -f -- "$BUILD_SWAP"
+            BUILD_SWAP=
+        fi
+    fi
+fi
 install -d -m 700 /etc/wdtt /etc/wdtt/protocols
 install -d /usr/local/lib/wdtt /usr/local/lib/wdtt/protocols
 printf '%s\n' "$INSTALL_ROLE" >/etc/wdtt/role

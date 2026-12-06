@@ -176,3 +176,28 @@ class InstallerCommandLine(unittest.TestCase):
 
 
 if __name__ == '__main__': unittest.main()
+
+
+class LowMemoryBuild(unittest.TestCase):
+    """A 1 GB VPS lost the Go compiler to the OOM killer (modernc.org/sqlite): one package at a time and a temporary swap file."""
+    def run_block(self, mem_kb, swapon_ok):
+        text = INSTALLER.read_text(encoding='utf-8')
+        start = text.index('BUILD_SWAP=\n')
+        block = text[start:text.index('install -d -m 700 /etc/wdtt /etc/wdtt/protocols', start)]
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, 'meminfo').write_text(f'MemTotal: {mem_kb} kB\nSwapTotal: 0 kB\n')
+            code = block.replace('/proc/meminfo', root+'/meminfo').replace('/var/cache/wdtt-build', root+'/cache')
+            stubs = 'dd(){ touch "${2#of=}"; }; mkswap(){ :; }; swapoff(){ :; }; swapon(){ return %d; }\n' % (0 if swapon_ok else 1)
+            out = subprocess.run(['bash', '-c', 'set -eu\n'+stubs+code+'echo "${GOFLAGS-}|$BUILD_SWAP"; test -z "$BUILD_SWAP" || test -f "$BUILD_SWAP"'],
+                                 capture_output=True, text=True, check=True).stdout.strip()
+            left = Path(root, 'cache', 'swapfile').exists()
+            return out.replace(root, ''), left
+
+    def test_small_vps_builds_serially_with_swap_removed_on_exit(self):
+        self.assertEqual(self.run_block(1000000, True), ('-p=1|/cache/swapfile', False))
+
+    def test_container_without_swapon_builds_without_swap(self):
+        self.assertEqual(self.run_block(1000000, False), ('-p=1|', False))
+
+    def test_big_vps_is_untouched(self):
+        self.assertEqual(self.run_block(8000000, True), ('|', False))
