@@ -5,6 +5,8 @@ work=$(mktemp -d)
 router="wdtt-route-$$"
 client="wdtt-client-$$"
 cleanup() {
+    local status=$?
+    if [[ "$status" != 0 && -f "$work/xray.log" ]]; then cat "$work/xray.log" >&2; fi
     for ns in "$client" "$router"; do
         ip netns pids "$ns" 2>/dev/null | xargs -r kill || true
         ip netns del "$ns" 2>/dev/null || true
@@ -15,13 +17,13 @@ trap cleanup EXIT
 
 ip netns add "$router"
 ip netns add "$client"
-ip link add wdtt0 netns "$router" type veth peer name client0 netns "$client"
-ip -n "$router" addr add 10.66.0.1/24 dev wdtt0
-ip -n "$client" addr add 10.66.0.2/24 dev client0
+ip link add wdtt-rtest0 netns "$router" type veth peer name wdtt-ctest0 netns "$client"
+ip -n "$router" addr add 10.66.0.1/24 dev wdtt-rtest0
+ip -n "$client" addr add 10.66.0.2/24 dev wdtt-ctest0
 ip -n "$router" addr add 198.51.100.77/32 dev lo
 ip -n "$router" link set lo up
-ip -n "$router" link set wdtt0 up
-ip -n "$client" link set client0 up
+ip -n "$router" link set wdtt-rtest0 up
+ip -n "$client" link set wdtt-ctest0 up
 ip -n "$client" route add 198.51.100.77 via 10.66.0.1
 
 ip netns exec "$router" env WDTT_PROTOCOL_DIR="$work/protocols" python3 - "$work" <<'PY'
@@ -32,7 +34,7 @@ sys.path.insert(0, '/usr/local/lib/wdtt')
 import protocols
 
 folder = Path(sys.argv[1])
-protocols.apply_routes([('wdtt0', '10.66.0.0/24', 21000)])
+protocols.apply_routes([('wdtt-rtest0', '10.66.0.0/24', 21000)])
 config = {
     'log': {'loglevel':'warning'},
     'inbounds': [protocols.transparent_inbound('vpn-wdtt', 21000)],

@@ -46,6 +46,8 @@ type serverStatus struct {
 		State        processState    `json:"state"`
 		ErrorMsg     string          `json:"errorMsg"`
 		ActiveUsers  int             `json:"activeUsers"`
+		Sessions     int             `json:"sessions"`
+		RawSessions  int             `json:"rawSessions"`
 		WgUsers      int             `json:"wgUsers"`
 		RawUsers     int             `json:"rawUsers"`
 		Online       []dashboardUser `json:"online,omitempty"`
@@ -233,6 +235,7 @@ func fillWdttStatus(s *serverStatus, db *PasswordsDB) {
 	}
 	if stats != nil {
 		s.Wdtt.ActiveUsers = stats.ActiveUsers
+		s.Wdtt.Sessions, s.Wdtt.RawSessions = stats.Sessions, stats.RawSessions
 		s.Wdtt.Online, s.Wdtt.WgUsers, s.Wdtt.RawUsers = dashboardOnlineUsers(stats, db)
 	}
 	if db != nil {
