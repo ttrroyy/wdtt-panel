@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -53,6 +54,15 @@ func TestBuildAllSubscriptionLinks(t *testing.T) {
 		}
 		if strings.HasPrefix(l, "qwdtt://") {
 			foundQwdtt = true
+			u, err := url.Parse(l)
+			if err != nil {
+				t.Fatal(err)
+			}
+			q := u.Query()
+			if q.Get("peer") != "94.156.114.115:58101" || q.Get("wg") != "58129" ||
+				q.Get("raw") != "58117" || q.Get("port") != "9011" || q.Get("direct") != "" {
+				t.Fatalf("incorrect qWDTT fallback: %s", l)
+			}
 		}
 	}
 	if !foundColon {

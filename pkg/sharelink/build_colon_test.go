@@ -1,7 +1,7 @@
 package sharelink
 
 import (
-	"strings"
+	"net/url"
 	"testing"
 )
 
@@ -24,17 +24,19 @@ func TestBuildColonLink(t *testing.T) {
 }
 
 func TestBuildQwdttLink(t *testing.T) {
+	const password = "f1k-23&-89@+#"
 	link := BuildQwdttLink(QwdttLinkParams{
-		Host: "peer.example", Password: "f1k-23&-89@", Name: "MyVPN", VkHash: "hash1",
-		Port: 9000, Workers: 18,
+		Host: "2001:db8::1", Password: password, Name: "MyVPN", VkHash: "hash1",
+		Port: 9007, Workers: 18, DtlsPort: 57100, WgPort: 57109, RawPort: 57105,
 	})
-	if link == "" {
-		t.Fatal("empty link")
+	parsed, err := url.Parse(link)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !strings.HasSuffix(link, "&pass=f1k-23&-89@") {
-		t.Fatalf("pass must be raw at end, got %q", link)
-	}
-	if strings.Contains(link, "%26") || strings.Contains(link, "%40") {
-		t.Fatalf("pass must not be encoded: %q", link)
+	query := parsed.Query()
+	if parsed.Scheme != "qwdtt" || parsed.Host != "config" || parsed.Fragment != "" ||
+		query.Get("pass") != password || query.Get("peer") != "[2001:db8::1]:57100" ||
+		query.Get("wg") != "57109" || query.Get("raw") != "57105" || query.Get("port") != "9007" {
+		t.Fatalf("incorrect profile: %s", link)
 	}
 }

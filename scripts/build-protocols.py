@@ -105,12 +105,9 @@ def patch(root, name, pool):
         replace(p, f'ip := fmt.Sprintf("10.{pool}.66.%d", i)', f'ip := fmt.Sprintf("10.{pool}.%d.%d", i/254, i%254+1)\n if ip == wgServerAddr {{ continue }}')
     if name == 'qwdtt':
         p = root / 'server/admin_api.go'
-        replace(p, '\tvkHash := r.FormValue("vk_hash")\n\tif vkHash == "" {\n\t\twriteAdminError(w, http.StatusBadRequest, "vk_hash is required")\n\t\treturn\n\t}', '\tvkHash := r.FormValue("vk_hash")')
         replace(p, 'parsed < 1 || parsed > 365', 'parsed < 0 || parsed > 3650')
-        replace(p, 'days, _ := strconv.Atoi', 'days, _ := strconv.Atoi') if 'days, _ := strconv.Atoi' in p.read_text() else None
         s = p.read_text(encoding='utf-8')
         s = s.replace('days := 30', 'days := 0')
-        s = s.replace('\t\tif vkHash == "" {\n\t\t\tdbMutex.Unlock()\n\t\t\twriteAdminError(w, http.StatusBadRequest, "vk_hash cannot be empty")\n\t\t\treturn\n\t\t}', '')
         s = s.replace('ExpiresAt:  time.Now().Add(time.Duration(days) * 24 * time.Hour).Unix(),', 'ExpiresAt:  protocolExpiry(days),')
         s = s.replace('entry.ExpiresAt = time.Now().Add(time.Duration(parsed) * 24 * time.Hour).Unix()', 'entry.ExpiresAt = protocolExpiry(parsed)')
         s += '\nfunc protocolExpiry(days int) int64 { if days == 0 { return 0 }; return time.Now().Add(time.Duration(days)*24*time.Hour).Unix() }\n'

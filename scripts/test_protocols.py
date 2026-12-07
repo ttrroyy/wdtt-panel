@@ -130,12 +130,20 @@ class ProtocolTests(unittest.TestCase):
         for bad in ({'mdtt_domain':'bad domain','mdtt_ns':'ns.example.org'},{'mdtt_domain':'t.example.org','mdtt_ns':'t.example.org'}):
             with self.assertRaises(ValueError):p.mrtt.validate_settings(bad)
 
-    def test_qwdtt_145_share_link_keeps_diagnostics_and_custom_ports(self):
+    def test_qwdtt_share_link_keeps_diagnostics_and_custom_ports(self):
         key='A'*43
         entry=dict(password='p+& word',vk_hash='first,second,third,fourth,fifth,sixth',diag_key=key,raw_port=57103,direct_port=57102)
-        with patch.object(p,'users',return_value=[entry]), patch.object(p,'settings',return_value={'host':'vpn.example','secret':'owner'}):
+        cfg={'host':'vpn.example','secret':'owner','port':57100,'wg_port':57109,'client_port':9017}
+        with patch.object(p,'users',return_value=[entry]), patch.object(p,'settings',return_value=cfg), patch.object(p,'spec',return_value={'port':57100}):
             row=p.display_users('qwdtt')[0]
-        query=p.urllib.parse.parse_qs(p.urllib.parse.urlsplit(row['link']).query)
+            query=p.urllib.parse.parse_qs(p.urllib.parse.urlsplit(row['link']).query)
+            cfg.update(raw_enabled=False,direct_enabled=False)
+            disabled=p.urllib.parse.parse_qs(p.urllib.parse.urlsplit(p.display_users('qwdtt')[0]['link']).query)
+        self.assertEqual(query['peer'],['vpn.example:57100'])
+        self.assertEqual(query['wg'],['57109'])
+        self.assertEqual(query['port'],['9017'])
+        self.assertNotIn('raw',disabled)
+        self.assertNotIn('direct',disabled)
         self.assertEqual(query['pass'],['p+& word'])
         self.assertEqual(query['dk'],[key])
         self.assertEqual(query['raw'],['57103'])

@@ -2,6 +2,7 @@ package sharelink
 
 import (
 	"fmt"
+	"net"
 	"net/url"
 	"strconv"
 	"strings"
@@ -61,10 +62,12 @@ type QwdttLinkParams struct {
 	VkHash   string
 	Port     int // client port, default 9000
 	Workers  int // default 18
+	DtlsPort int
+	WgPort   int
+	RawPort  int
 }
 
-// BuildQwdttLink формирует qwdtt-ссылку (как wdttBuildQwdttLink в UI).
-// pass — последний параметр, без percent-encoding (& и @ в пароле сохраняются).
+// BuildQwdttLink formats a qWDTT profile for the native WDTT listener.
 func BuildQwdttLink(p QwdttLinkParams) string {
 	host := strings.TrimSpace(p.Host)
 	password := strings.TrimSpace(p.Password)
@@ -85,11 +88,21 @@ func BuildQwdttLink(p QwdttLinkParams) string {
 	}
 	q := url.Values{}
 	q.Set("name", name)
+	if p.DtlsPort > 0 {
+		host = net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(p.DtlsPort))
+	}
 	q.Set("peer", host)
+	if p.WgPort > 0 {
+		q.Set("wg", strconv.Itoa(p.WgPort))
+	}
+	if p.RawPort > 0 {
+		q.Set("raw", strconv.Itoa(p.RawPort))
+	}
 	q.Set("hashes", vkhash.FormatForLink(p.VkHash, vkhash.FormatBare, 0))
 	q.Set("workers", strconv.Itoa(workers))
 	q.Set("port", strconv.Itoa(port))
-	return "qwdtt://config?" + q.Encode() + "&pass=" + password
+	q.Set("pass", password)
+	return "qwdtt://config?" + q.Encode()
 }
 
 // BuildPanelLink — ссылка из панели/API: vpn, name, sub, hash (если задан).

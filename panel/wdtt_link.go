@@ -70,6 +70,10 @@ func buildAllSubscriptionLinks(linkHost, password, remark, vpnTitle string, entr
 		host = linkHost
 	}
 	dtls, wg, client := resolveUserPorts(entry, inbound)
+	var rawPort int
+	if inbound.RawEnable {
+		rawPort = inbound.EffectiveRawDirectPort()
+	}
 	name := strings.TrimSpace(remark)
 	if name == "" && entry != nil {
 		name = strings.TrimSpace(entry.Comment)
@@ -104,6 +108,7 @@ func buildAllSubscriptionLinks(linkHost, password, remark, vpnTitle string, entr
 		})},
 		{"qWDTT", sharelink.BuildQwdttLink(sharelink.QwdttLinkParams{
 			Host: host, Password: password, Name: name, VkHash: vkHash, Port: client,
+			DtlsPort: dtls, WgPort: wg, RawPort: rawPort,
 		})},
 	}
 	seen := make(map[string]struct{})
