@@ -3,7 +3,7 @@
     <a-button type="primary" icon="plus" @click="addRule">{{ i18n "pages.xray.rules.add" }}</a-button>
     <a-table-sortable :columns="isMobile ? rulesMobileColumns : rulesColumns" bordered :row-key="r => r.key"
         :data-source="routingRuleData" :scroll="isMobile ? {} : { x: 1000 }" :pagination="false" :indent-size="0"
-        v-on:onSort="replaceRule">
+        @onsort="replaceRule">
         <template slot="action" slot-scope="text, rule, index">
             <a-table-sort-trigger :item-index="index"></a-table-sort-trigger>
             <span class="ant-table-row-index"> [[ index+1 ]] </span>
@@ -11,10 +11,6 @@
                 <a-icon @click="e => e.preventDefault()" type="more"
                     :style="{ fontSize: '16px', textDecoration: 'bold' }"></a-icon>
                 <a-menu slot="overlay" :theme="themeSwitcher.currentTheme">
-                    <a-menu-item v-if="index>0" @click="replaceRule(index,0)">
-                        <a-icon type="vertical-align-top"></a-icon>
-                        {{ i18n "pages.xray.rules.first"}}
-                    </a-menu-item>
                     <a-menu-item v-if="index>0" @click="replaceRule(index,index-1)">
                         <a-icon type="arrow-up"></a-icon>
                         {{ i18n "pages.xray.rules.up"}}
@@ -22,11 +18,6 @@
                     <a-menu-item v-if="index<routingRuleData.length-1" @click="replaceRule(index,index+1)">
                         <a-icon type="arrow-down"></a-icon>
                         {{ i18n "pages.xray.rules.down"}}
-                    </a-menu-item>
-                    <a-menu-item v-if="index<routingRuleData.length-1"
-                        @click="replaceRule(index,routingRuleData.length-1)">
-                        <a-icon type="vertical-align-bottom"></a-icon>
-                        {{ i18n "pages.xray.rules.last"}}
                     </a-menu-item>
                     <a-menu-item @click="editRule(index)">
                         <a-icon type="edit"></a-icon>

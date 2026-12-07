@@ -603,10 +603,18 @@
         outbounds.splice(index, 1);
         this.outboundSettings = JSON.stringify(outbounds);
       },
-      setFirstOutbound(index) {
-        outbounds = this.templateSettings.outbounds;
-        outbounds.splice(0, 0, outbounds.splice(index, 1)[0]);
-        this.outboundSettings = JSON.stringify(outbounds);
+      moveOutbound(from, to) {
+        const outbounds = this.templateSettings.outbounds;
+        const reordered = this.moveXrayRow(outbounds, from, to);
+        if (reordered) this.outboundSettings = JSON.stringify(reordered);
+      },
+      moveXrayRow(rows, from, to) {
+        if (!Number.isInteger(from) || !Number.isInteger(to) || from === to ||
+            from < 0 || to < 0 || from >= rows.length || to >= rows.length) return null;
+        const reordered = [...rows];
+        const [row] = reordered.splice(from, 1);
+        reordered.splice(to, 0, row);
+        return reordered;
       },
       async testOutbound(index) {
         const outbound = this.templateSettings.outbounds[index];
@@ -1034,10 +1042,8 @@
         });
       },
       replaceRule(old_index, new_index) {
-        rules = this.templateSettings.routing.rules;
-        if (new_index >= rules.length) rules.push(undefined);
-        rules.splice(new_index, 0, rules.splice(old_index, 1)[0]);
-        this.routingRuleSettings = JSON.stringify(rules);
+        const reordered = this.moveXrayRow(this.templateSettings.routing.rules, old_index, new_index);
+        if (reordered) this.routingRuleSettings = JSON.stringify(reordered);
       },
       deleteRule(index) {
         rules = this.templateSettings.routing.rules;

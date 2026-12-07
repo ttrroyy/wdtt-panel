@@ -1,27 +1,16 @@
 {{define "component/sortableTableTrigger"}}
-<a-icon type="drag" class="sortable-icon" :style="{ cursor: 'move' }" @mouseup="mouseUpHandler" @mousedown="mouseDownHandler"
-  @click="clickHandler" />
+<a-icon type="drag" class="sortable-icon" title='{{ i18n "pages.xray.outbound.dragToReorder" }}'
+  @mouseup="mouseUpHandler" @mousedown="mouseDownHandler" />
 {{end}}
 
 {{define "component/aTableSortable"}}
 <script>
-  const DRAGGABLE_ROW_CLASS = 'draggable-row';
-  const findParentRowElement = (el) => {
-    if (!el || !el.tagName) {
-      return null;
-    } else if (el.classList.contains(DRAGGABLE_ROW_CLASS)) {
-      return el;
-    } else if (el.parentNode) {
-      return findParentRowElement(el.parentNode);
-    } else {
-      return null;
-    }
-  }
   Vue.component('a-table-sortable', {
     data() {
       return {
-        sortingElementIndex: null,
-        newElementIndex: null,
+        dragIndex: null,
+        dropIndex: null,
+        dropAfter: false,
       };
     },
     props: {
@@ -51,18 +40,12 @@
     },
     render: function (createElement) {
       return createElement('a-table', {
-        class: {
-          'ant-table-is-sorting': this.isDragging(),
-        },
         props: {
           ...this.$attrs,
-          'data-source': this.records,
+          'data-source': this.dataSource,
           customRow: (record, index) => this.customRowRender(record, index),
         },
         on: this.$listeners,
-        nativeOn: {
-          drop: (e) => this.dropHandler(e),
-        },
         scopedSlots: this.$scopedSlots,
         locale: { 
           filterConfirm: `{{ i18n "confirm" }}`, 
@@ -71,105 +54,61 @@
         }
       }, this.$slots.default,)
     },
-    created() {
-      this.$memoSort = {};
-    },
     methods: {
-      isDragging() {
-        const currentIndex = this.sortingElementIndex;
-        return currentIndex !== null && currentIndex !== undefined;
-      },
-      resetSortableIndex(e, index) {
-        this.sortingElementIndex = null;
-        this.newElementIndex = null;
-        this.$memoSort = {};
+      resetSortableIndex() {
+        this.dragIndex = null;
+        this.dropIndex = null;
       },
       setCurrentSortableIndex(e, index) {
-        this.sortingElementIndex = index;
+        if (e.button === 0) this.dragIndex = index;
       },
       dragStartHandler(e, index) {
-        if (!this.isDragging()) {
+        if (this.dragIndex !== index) {
           e.preventDefault();
           return;
         }
-        const hideDragImage = this.$el.cloneNode(true);
-        hideDragImage.id = "hideDragImage-hide";
-        hideDragImage.style.opacity = 0;
-        e.dataTransfer.setDragImage(hideDragImage, 0, 0);
-      },
-      dragStopHandler(e, index) {
-        const hideDragImage = document.getElementById('hideDragImage-hide');
-        if (hideDragImage) hideDragImage.remove();
-        this.resetSortableIndex(e, index);
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', String(index));
       },
       dragOverHandler(e, index) {
-        if (!this.isDragging()) {
-          return;
-        }
+        if (this.dragIndex === null) return;
         e.preventDefault();
-        const currentIndex = this.sortingElementIndex;
-        if (index === currentIndex) {
-          this.newElementIndex = null;
-          return;
-        }
-        const row = findParentRowElement(e.target);
-        if (!row) {
-          return;
-        }
-        const rect = row.getBoundingClientRect();
-        const offsetTop = e.pageY - rect.top;
-        if (offsetTop < rect.height / 2) {
-          this.newElementIndex = Math.max(index - 1, 0);
-        } else {
-          this.newElementIndex = index;
-        }
+        e.dataTransfer.dropEffect = 'move';
+        const rect = e.currentTarget.getBoundingClientRect();
+        this.dropIndex = index;
+        this.dropAfter = e.clientY >= rect.top + rect.height / 2;
       },
-      dropHandler(e) {
-        if (this.isDragging()) {
-          this.$emit('onsort', this.sortingElementIndex, this.newElementIndex);
-        }
+      dropHandler(e, index) {
+        if (this.dragIndex === null || this.dropIndex !== index) return;
+        e.preventDefault();
+        const from = this.dragIndex;
+        const insertion = index + Number(this.dropAfter);
+        const to = insertion - Number(from < insertion);
+        this.resetSortableIndex();
+        if (from !== to) this.$emit('onsort', from, to);
       },
       customRowRender(record, index) {
         const parentMethodResult = this.customRow?.(record, index) || {};
-        const newIndex = this.newElementIndex;
-        const currentIndex = this.sortingElementIndex;
+        const showDrop = this.dropIndex === index && this.dragIndex !== index;
         return {
           ...parentMethodResult,
           attrs: {
             ...(parentMethodResult?.attrs || {}),
-            draggable: true,
+            draggable: this.dragIndex === index,
           },
           on: {
             ...(parentMethodResult?.on || {}),
             dragstart: (e) => this.dragStartHandler(e, index),
-            dragend: (e) => this.dragStopHandler(e, index),
+            dragend: () => this.resetSortableIndex(),
             dragover: (e) => this.dragOverHandler(e, index),
+            drop: (e) => this.dropHandler(e, index),
           },
           class: {
             ...(parentMethodResult?.class || {}),
-            [DRAGGABLE_ROW_CLASS]: true,
-            ['dragging']: this.isDragging() ? (newIndex === null ? index === currentIndex : index === newIndex) : false,
+            'sort-drop-before': showDrop && !this.dropAfter,
+            'sort-drop-after': showDrop && this.dropAfter,
           },
         };
-      }
-    },
-    computed: {
-      records() {
-        const newIndex = this.newElementIndex;
-        const currentIndex = this.sortingElementIndex;
-        if (!this.isDragging() || newIndex === null || currentIndex === newIndex) {
-          return this.dataSource;
-        }
-        if (this.$memoSort.newIndex === newIndex) {
-          return this.$memoSort.list;
-        }
-        let list = [...this.dataSource];
-        list.splice(newIndex, 0, list.splice(currentIndex, 1)[0]);
-        this.$memoSort = {
-          newIndex,
-          list,
-        };
-        return list;
       }
     }
   });
@@ -193,45 +132,24 @@
           this.sortable.resetSortableIndex(e, this.itemIndex);
         }
       },
-      clickHandler(e) {
-        e.preventDefault();
-      },
     }
   })
 </script>
 <style>
-  @media only screen and (max-width: 767px) {
+  .sortable-icon {
+    cursor: grab;
+    margin-inline-end: 6px;
+  }
+  .sortable-icon:active {
+    cursor: grabbing;
+  }
+  @media (pointer: coarse) {
     .sortable-icon {
       display: none;
     }
   }
 
-  .ant-table-is-sorting .draggable-row td {
-    background-color: #ffffff !important;
-  }
-
-  .dark .ant-table-is-sorting .draggable-row td {
-    background-color: var(--dark-color-surface-100) !important;
-  }
-
-  .ant-table-is-sorting .dragging td {
-    background-color: rgb(232 244 242) !important;
-    color: rgba(0, 0, 0, 0.3);
-  }
-
-  .dark .ant-table-is-sorting .dragging td {
-    background-color: var(--dark-color-table-hover) !important;
-    color: rgba(255, 255, 255, 0.3);
-  }
-
-  .ant-table-is-sorting .dragging {
-    opacity: 1;
-    box-shadow: 1px -2px 2px #008771;
-    transition: all 0.2s;
-  }
-
-  .ant-table-is-sorting .dragging .ant-table-row-index {
-    opacity: 0.3;
-  }
+  .sort-drop-before td { box-shadow: inset 0 2px #008771; }
+  .sort-drop-after td { box-shadow: inset 0 -2px #008771; }
 </style>
 {{end}}
