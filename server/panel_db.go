@@ -162,21 +162,6 @@ func persistUserDevicesSQLiteLocked(password string, entry *PasswordEntry, remov
 	return nil
 }
 
-func persistUserDeactivatedSQLiteLocked(password string, deactivated bool) error {
-	if !serverPanelDBReady() {
-		return fmt.Errorf("panel.db unavailable")
-	}
-	sqlDB, err := openServerPanelDB()
-	if err != nil {
-		return err
-	}
-	if err := paneldb.SetUserDeactivated(sqlDB, password, deactivated); err != nil {
-		return err
-	}
-	rememberUsersRevFromDisk()
-	return nil
-}
-
 func persistDeleteUserSQLiteLocked(password string, deviceIDs []string) error {
 	if !serverPanelDBReady() {
 		return fmt.Errorf("panel.db unavailable")
@@ -436,7 +421,7 @@ func syncPanelDeviceEditsLocked() {
 				continue
 			}
 			entry := db.Passwords[pass]
-			if entry == nil || isPasswordExpired(entry) || entry.IsDeactivated || entry.NativeDisabled || isTrafficExceeded(entry) {
+			if entry == nil || isPasswordExpired(entry) || entry.accessDisabled() || entry.NativeDisabled || isTrafficExceeded(entry) {
 				removePeerFromWG(wgDev, dev)
 				cancelRawSessionsForDevice(deviceID)
 				cancelRawSessionsForPassword(pass)
@@ -459,7 +444,7 @@ func syncPanelDeviceEditsLocked() {
 				continue
 			}
 			entry := db.Passwords[pass]
-			if entry == nil || isPasswordExpired(entry) || entry.IsDeactivated || entry.NativeDisabled || isTrafficExceeded(entry) {
+			if entry == nil || isPasswordExpired(entry) || entry.accessDisabled() || entry.NativeDisabled || isTrafficExceeded(entry) {
 				cancelRawSessionsForDevice(deviceID)
 				cancelRawSessionsForPassword(pass)
 			}

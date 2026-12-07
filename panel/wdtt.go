@@ -35,6 +35,7 @@ type PasswordEntry struct {
 	MaxDownMBps   float64  `json:"max_down_mbps,omitempty"`
 	MaxUpMBps     float64  `json:"max_up_mbps,omitempty"`
 	IsDeactivated bool     `json:"is_deactivated,omitempty"`
+	AccessPaused  bool     `json:"access_paused,omitempty"`
 	Comment       string   `json:"comment,omitempty"`
 	Ports         string   `json:"ports,omitempty"`
 	VkHash        string   `json:"vk_hash,omitempty"`

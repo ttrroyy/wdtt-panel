@@ -83,10 +83,10 @@
                         <div class="text-muted" style="font-size:12px;margin-top:2px">[[ row.comment || '—' ]]</div>
                       </div>
                       <div class="user-mobile-status">
-                        <a-tag :color="row.active ? 'green' : 'red'">[[ row.active ? 'активен' : 'выкл' ]]</a-tag>
+                        <a-tag :color="userStatus(row).color">[[ userStatus(row).label ]]</a-tag>
                         <a-tag v-if="row.online" color="green">{{ i18n "online" }}</a-tag>
                         <a-tag v-else>{{ i18n "offline" }}</a-tag>
-                        <span v-if="row.protocol_sessions != null" class="text-muted" title="Активные сессии">[[ row.protocol_sessions ]]</span>
+                        <span v-if="row.active && row.protocol_sessions != null" class="text-muted" title="Активные сессии">[[ row.protocol_sessions ]]</span>
                       </div>
                     </div>
                     <div class="user-mobile-grid">
@@ -104,9 +104,7 @@
                     </div>
                     <div class="user-mobile-actions">
                       <a-button size="small" icon="link" @click="copyUserLink(row)">Ссылка</a-button>
-                      <a-button size="small" icon="qrcode" @click="openShareModal(row)">QR</a-button>
-                      <a-button size="small" icon="edit" @click="openEditModal(row)">Изменить</a-button>
-                      <a-button v-if="!row.is_main" type="danger" size="small" icon="delete" @click="delUser(row.password_key || row.password)">Удалить</a-button>
+                      {{ template "users/actions" . }}
                     </div>
                   </div>
                 </div>
@@ -130,13 +128,13 @@
                       <div v-if="row.device_id" class="text-muted" style="font-size:11px;margin-top:2px">[[ row.device_id ]]</div>
                     </span>
                   </span>
-                  <span slot="active" slot-scope="active">
-                    <a-tag :color="active ? 'green' : 'red'">[[ active ? 'активен' : 'выкл' ]]</a-tag>
+                  <span slot="active" slot-scope="_, row">
+                    <a-tag :color="userStatus(row).color">[[ userStatus(row).label ]]</a-tag>
                   </span>
                   <span slot="online" slot-scope="online, row">
                     <a-tag v-if="online" color="green">{{ i18n "online" }}</a-tag>
                     <a-tag v-else>{{ i18n "offline" }}</a-tag>
-                    <span v-if="row.protocol_sessions != null" class="text-muted" title="Активные сессии">[[ row.protocol_sessions ]]</span>
+                    <span v-if="row.active && row.protocol_sessions != null" class="text-muted" title="Активные сессии">[[ row.protocol_sessions ]]</span>
                   </span>
                   <span slot="traffic" slot-scope="_, row">
                     <a-tag :color="trafficColor(row)" style="margin:0">[[ row.traffic_used_fmt || '0 B' ]]</a-tag>
@@ -153,11 +151,7 @@
                     <a-tooltip title="Копировать ссылку">
                       <a-button size="small" icon="link" @click="copyUserLink(row)" style="margin-right:6px"></a-button>
                     </a-tooltip>
-                    <a-tooltip title="QR и ссылка">
-                      <a-button size="small" icon="qrcode" @click="openShareModal(row)" style="margin-right:6px"></a-button>
-                    </a-tooltip>
-                    <a-button size="small" icon="edit" @click="openEditModal(row)" style="margin-right:6px"></a-button>
-                    <a-button v-if="!row.is_main" type="danger" size="small" icon="delete" @click="delUser(row.password_key || row.password)"></a-button>
+                    {{ template "users/actions" . }}
                   </span>
                 </a-table>
               </a-card>
@@ -272,6 +266,7 @@
       usersSearch: "",
       usersFilter: "all",
       importing: false,
+      pendingUserActions: {},
       serverIp: '',
       inbound: { dtls_port: 56000, wg_port: 56001, client_port: 9000 },
       isRefreshEnabled: localStorage.getItem("isRefreshEnabled") === "true",
@@ -287,7 +282,7 @@
         { title: 'Статус', dataIndex: 'active', scopedSlots: { customRender: 'active' } },
         { title: '{{ i18n "online" }}', dataIndex: 'online', scopedSlots: { customRender: 'online' }, width: 90, align: 'center' },
         { title: 'Трафик', scopedSlots: { customRender: 'traffic' } },
-        { title: '', scopedSlots: { customRender: 'action' }, width: 165 },
+        { title: '', scopedSlots: { customRender: 'action' }, width: 160 },
       ],
     },
     computed: {
@@ -462,14 +457,89 @@
           await this.loadUsers({ withSpinner: true });
         }
       },
-      async delUser(pass) {
-        if (!confirm('Удалить пользователя ' + pass + '?')) return;
-        const res = await wdttFetchPost(basePath + 'panel/api/users/delete', { password: pass });
-        const msg = await res.json();
-        if (msg.success) { this.toast('Удалён', true); this.loadUsers(); }
-        else this.toast(msg.msg || 'ошибка', false);
+      userStatus(row) {
+        if (row.access_paused) return { color: 'orange', label: 'Отключён' };
+        if (row.expired) return { color: 'orange', label: 'Срок истёк' };
+        if (row.traffic_exceeded) return { color: 'red', label: 'Трафик исчерпан' };
+        if (row.active) return { color: 'green', label: 'Активен' };
+        return { color: 'red', label: 'Доступ заблокирован' };
+      },
+      userAction(row, action) {
+        const enable = row.access_paused === true;
+        const access = enable ? 'Включить доступ' : 'Отключить доступ';
+        const actions = {
+          access: {
+            title: access,
+            content: enable
+              ? 'Доступ восстановится, если срок и лимит трафика позволяют подключение.'
+              : 'Доступ по подписке и её конфигам будет отключён. Вернуть его можно в этом меню.',
+            body: { paused: !enable },
+            success: enable ? 'Ручное отключение снято' : 'Доступ отключён',
+          },
+          'reset-traffic': {
+            title: 'Сбросить трафик',
+            content: 'Обнулить расход трафика этого пользователя?',
+            success: 'Трафик сброшен',
+          },
+          delete: {
+            title: 'Удалить пользователя',
+            content: 'Подписка и привязки этого пользователя будут удалены.',
+            success: 'Пользователь удалён',
+          },
+        };
+        const config = actions[action];
+        if (!config || (row.is_main && action !== 'reset-traffic')) return;
+        this.$confirm({
+          title: config.title,
+          content: (row.comment || row.password) + '. ' + config.content,
+          class: themeSwitcher.currentTheme,
+          okText: config.title,
+          okType: action === 'delete' ? 'danger' : 'primary',
+          cancelText: 'Отмена',
+          onOk: () => this.applyUserAction(row, action, config),
+        });
+      },
+      async applyUserAction(row, action, config) {
+        const key = this.rowKey(row);
+        if (this.pendingUserActions[key]) return;
+        this.$set(this.pendingUserActions, key, true);
+        try {
+          const response = await wdttFetchPost(basePath + 'panel/api/users/' + action, {
+            password: row.password_key || row.password,
+            ...config.body,
+          });
+          const result = await response.json();
+          if (!response.ok || !result.success) throw new Error(result.msg || 'Не удалось выполнить действие');
+          this.toast(config.success, true);
+          await this.loadUsers();
+        } catch (error) {
+          this.toast(error.message || 'Не удалось выполнить действие', false);
+          throw error;
+        } finally {
+          this.$delete(this.pendingUserActions, key);
+        }
       },
     },
   });
 </script>
 {{ template "page/body_end" .}}
+
+
+{{ define "users/actions" }}
+<a-dropdown :trigger="['click']" placement="bottomRight" :overlay-class-name="themeSwitcher.currentTheme">
+  <a-button size="small" :loading="pendingUserActions[rowKey(row)]" aria-label="Действия пользователя">
+    Действия <a-icon type="down"></a-icon>
+  </a-button>
+  <a-menu slot="overlay">
+    <a-menu-item key="edit" @click="openEditModal(row)"><a-icon type="edit"></a-icon> Изменить</a-menu-item>
+    <a-menu-item key="share" @click="openShareModal(row)"><a-icon type="qrcode"></a-icon> QR и ссылки</a-menu-item>
+    <a-menu-item v-if="!row.is_main" key="access" @click="userAction(row, 'access')">
+      <a-icon :type="row.access_paused ? 'play-circle' : 'pause-circle'"></a-icon>
+      [[ row.access_paused ? 'Включить доступ' : 'Отключить доступ' ]]
+    </a-menu-item>
+    <a-menu-item key="reset-traffic" @click="userAction(row, 'reset-traffic')"><a-icon type="sync"></a-icon> Сбросить трафик</a-menu-item>
+    <a-menu-divider v-if="!row.is_main"></a-menu-divider>
+    <a-menu-item v-if="!row.is_main" key="delete" @click="userAction(row, 'delete')"><span style="color: #f25555"><a-icon type="delete"></a-icon> Удалить</span></a-menu-item>
+  </a-menu>
+</a-dropdown>
+{{ end }}

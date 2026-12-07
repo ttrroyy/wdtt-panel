@@ -29,12 +29,30 @@ type User struct {
 	MaxDownMBps   float64
 	MaxUpMBps     float64
 	IsDeactivated bool
+	AccessPaused  bool
 	Comment       string
 	Ports         string
 	VkHash        string
 	WbRoom        string
 	SubID         string
 	LastSeenAt    int64
+}
+
+// The legacy nonzero flag remains readable as disabled by older nodes.
+const (
+	quotaDeactivation = 1 << iota
+	manualPause
+)
+
+func (u *User) DeactivationFlags() int {
+	var flags int
+	if u.IsDeactivated {
+		flags |= quotaDeactivation
+	}
+	if u.AccessPaused {
+		flags |= manualPause
+	}
+	return flags
 }
 
 type Device struct {

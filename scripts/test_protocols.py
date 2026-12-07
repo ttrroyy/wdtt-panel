@@ -208,6 +208,26 @@ class ProtocolTests(unittest.TestCase):
             subscription=json.loads((p.ROOT.parent/'protocol-subscriptions.json').read_text())['identity']
             self.assertEqual([c['protocol'] for c in subscription['connections']],['qwdtt','freeturn'])
 
+    def test_manual_pause_revokes_protocol_links_and_keeps_credentials(self):
+        name='qwdtt'
+        master=dict(sub_id='identity',password='native',comment='Person',vk_hash='',expires_at=0,
+                    is_deactivated=2,total_bytes=0,up_bytes=0,down_bytes=0,max_down_mbps=0,max_up_mbps=0,max_devices=1)
+        with p.locked():
+            state=p.state();state['profiles'][name]=True
+            state['bundles']={'identity':{'members':{name:'existing-password'}}};p.save(state)
+        rows={name:[dict(password='existing-password',enabled=True,link='qwdtt://existing')]}
+        snapshot=p.ROOT.parent/'protocol-subscriptions.json'
+        with patch.object(p,'native_users',return_value=[master]), patch.object(p,'selected_protocols',return_value=[name]), patch.object(p,'mutate_user'), patch.object(p,'enabled_user') as toggle:
+            _,errors=p.sync_subscription_bundles(rows,{name})
+            self.assertEqual(errors,[])
+            toggle.assert_called_once_with(name,'existing-password',False)
+            self.assertEqual(json.loads(snapshot.read_text())['identity']['connections'],[])
+            master['is_deactivated']=0
+            _,errors=p.sync_subscription_bundles(rows,{name})
+            self.assertEqual(errors,[])
+            toggle.assert_called_with(name,'existing-password',True)
+            self.assertEqual(json.loads(snapshot.read_text())['identity']['connections'][0]['link'],'qwdtt://existing')
+
     def test_csqtt_session_count_requires_a_fresh_poll(self):
         name='csqtt-2.5.0'
         user=dict(sub_id='identity',password='native',comment='Person',vk_hash='',expires_at=0,is_deactivated=0,

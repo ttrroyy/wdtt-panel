@@ -72,7 +72,7 @@ func lookupUserBySubID(subID string) (*subUserInfo, error) {
 			continue
 		}
 		e := userEntryFromPaneldb(u)
-		if e.IsDeactivated || isPasswordExpired(e) || trafficExceeded(e) {
+		if e.AccessPaused || e.IsDeactivated || isPasswordExpired(e) || trafficExceeded(e) {
 			return nil, fmt.Errorf("subscription inactive")
 		}
 		email := strings.TrimSpace(e.Comment)

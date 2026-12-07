@@ -27,6 +27,29 @@ class FleetTests(unittest.TestCase):
                 self.assertEqual(json.loads(db.execute("SELECT protocols FROM vpn_user_inbounds WHERE sub_id='owner-sub'").fetchone()[0]),['n-one--wdtt'])
                 self.assertEqual(json.loads(db.execute("SELECT protocols FROM vpn_user_inbounds WHERE sub_id='node-sub'").fetchone()[0]),['n-one--wdtt'])
 
+    def test_node_sync_preserves_manual_pause_and_local_counters(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(fleet,'BASE',Path(folder)), patch.object(fleet.urllib.request,'urlopen'):
+            path=Path(folder)/'panel.db'
+            with sqlite3.connect(path) as db:
+                db.executescript("""
+                    CREATE TABLE wdtt_users(password TEXT PRIMARY KEY,sub_id TEXT UNIQUE,is_deactivated INTEGER,
+                        total_bytes INTEGER,up_bytes INTEGER,down_bytes INTEGER,last_seen_at INTEGER);
+                    CREATE TABLE vpn_user_inbounds(sub_id TEXT PRIMARY KEY,protocols TEXT);
+                    CREATE TABLE wdtt_global(id INTEGER,main_password TEXT,users_rev INTEGER);
+                    CREATE TABLE panel_config(id INTEGER,session_key TEXT);
+                    INSERT INTO wdtt_global VALUES(1,'owner',0);
+                    INSERT INTO panel_config VALUES(1,'test-token');
+                    INSERT INTO wdtt_users VALUES('member','sub',0,0,9,14,20);
+                """)
+                user=dict(password='member',sub_id='sub',is_deactivated=2,total_bytes=100,up_bytes=0,down_bytes=0,last_seen_at=0)
+                payload=dict(node_id='n-one',users=dict(main='owner',rows=[user],memberships={'sub':['n-one--qwdtt']}))
+                for flags in (2,3,1,0):
+                    user['is_deactivated']=flags
+                    fleet.sync_users(payload)
+                    self.assertEqual(db.execute("SELECT is_deactivated,total_bytes,up_bytes,down_bytes FROM wdtt_users WHERE sub_id='sub'").fetchone(),(flags,0,9,14))
+                    self.assertEqual(db.execute("SELECT protocols FROM vpn_user_inbounds WHERE sub_id='sub'").fetchone()[0],'["qwdtt"]')
+            db.close()
+
     def test_routing_scopes_inbounds_to_nodes_and_keeps_global_users(self):
         config=dict(outbounds=[dict(tag='direct',protocol='freedom')],routing=dict(rules=[
             dict(inboundTag=['vpn-wdtt'],outboundTag='local'),

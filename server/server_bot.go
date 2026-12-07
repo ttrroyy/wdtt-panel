@@ -127,7 +127,7 @@ func botLoop(token string, adminIDstr string, wgDev *device.Device) {
 						link := buildPublicWdttLink(srvIP, entry.Ports, pass, entry.Comment, entry.VkHash)
 						txt += fmt.Sprintf("🔗 *Ссылка:* `%s`\n", link)
 					}
-					if entry.IsDeactivated {
+					if entry.accessDisabled() {
 						txt += "🔴 Статус: *ДЕАКТИВИРОВАН*\n"
 					} else {
 						txt += "🟢 Статус: *АКТИВЕН*\n"
@@ -169,8 +169,9 @@ func botLoop(token string, adminIDstr string, wgDev *device.Device) {
 							"callback_data": "unbind_" + pass,
 						})
 					}
+					paused := entry.AccessPaused
 					dbMutex.Unlock()
-					if entry.IsDeactivated {
+					if paused {
 						kb = append(kb, map[string]interface{}{
 							"text":          "✅ Активировать",
 							"callback_data": "react_" + pass,
@@ -195,34 +196,19 @@ func botLoop(token string, adminIDstr string, wgDev *device.Device) {
 					}
 					sendTelegram(token, adminID, txt, map[string]interface{}{"inline_keyboard": keyboard})
 
-				} else if strings.HasPrefix(data, "deact_") {
-					pass := strings.TrimPrefix(data, "deact_")
+				} else if strings.HasPrefix(data, "deact_") || strings.HasPrefix(data, "react_") {
+					action, pass, _ := strings.Cut(data, "_")
+					paused := action == "deact"
 					dbMutex.Lock()
-					entry, exists := db.Passwords[pass]
-					if exists && entry != nil {
-						entry.IsDeactivated = true
-						for _, devID := range allEntryDeviceIDs(entry) {
-							if dev, devExists := db.Devices[devID]; devExists {
-								if pubHex, err := b64ToHex(dev.PubKey); err == nil && pubHex != "" {
-									wgIpcSet(wgDev, fmt.Sprintf("public_key=%s\nremove=true\n", pubHex))
-								}
-							}
-						}
-						persistUserDeactivatedSQLiteLocked(pass, true)
-					}
+					err := setPanelUserAccessLocked(wgDev, pass, paused)
 					dbMutex.Unlock()
-					sendTelegram(token, adminID, fmt.Sprintf("⏸ Пароль `%s` деактивирован", pass), nil)
-
-				} else if strings.HasPrefix(data, "react_") {
-					pass := strings.TrimPrefix(data, "react_")
-					dbMutex.Lock()
-					entry, exists := db.Passwords[pass]
-					if exists && entry != nil {
-						entry.IsDeactivated = false
-						persistUserDeactivatedSQLiteLocked(pass, false)
+					if err != nil {
+						sendTelegram(token, adminID, err.Error(), nil)
+					} else if paused {
+						sendTelegram(token, adminID, fmt.Sprintf("⏸ Доступ для `%s` отключён", pass), nil)
+					} else {
+						sendTelegram(token, adminID, fmt.Sprintf("✅ Ручное отключение для `%s` снято", pass), nil)
 					}
-					dbMutex.Unlock()
-					sendTelegram(token, adminID, fmt.Sprintf("✅ Пароль `%s` активирован", pass), nil)
 
 				} else if data == "mainlink" {
 					targetPassword = "main"
@@ -557,7 +543,7 @@ func syncPersistedPeersToWG(wgDev *device.Device) {
 			continue
 		}
 		entry := db.Passwords[pass]
-		if entry == nil || isPasswordExpired(entry) || entry.IsDeactivated || isTrafficExceeded(entry) {
+		if entry == nil || isPasswordExpired(entry) || entry.accessDisabled() || isTrafficExceeded(entry) {
 			continue
 		}
 		upsertPeerInWG(wgDev, dev)

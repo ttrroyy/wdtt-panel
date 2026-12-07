@@ -126,7 +126,7 @@ func importUsers(users []userTransfer, maxUsers int, skipDuplicates bool) (creat
    total_bytes, max_down_mbps, max_up_mbps, is_deactivated, comment, ports, vk_hash, sub_id)
    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(password) DO NOTHING`,
 			user.Password, s.MaxDevices, s.ExpiresAt, s.DownBytes, s.UpBytes, s.TotalBytes, s.MaxDownMBps,
-			s.MaxUpMBps, s.IsDeactivated, s.Comment, s.Ports, s.VkHash, subID)
+			s.MaxUpMBps, s.DeactivationFlags(), s.Comment, s.Ports, s.VkHash, subID)
 		if err != nil {
 			return 0, 0, err
 		}

@@ -408,7 +408,6 @@ func applyVKHashToUser(password, hash string) (string, error) {
 		return "", fmt.Errorf("пользователь не найден")
 	}
 	merged := mergeVKHashes(entry.VkHash, hash)
-	active := !entry.IsDeactivated
 	req := userAPIReq{
 		Password:    realPass,
 		Comment:     entry.Comment,
@@ -416,7 +415,6 @@ func applyVKHashToUser(password, hash string) (string, error) {
 		TotalGB:     bytesToGB(entry.TotalBytes),
 		MaxDownMBps: entry.MaxDownMBps,
 		MaxUpMBps:   entry.MaxUpMBps,
-		Active:      &active,
 		Ports:       entry.Ports,
 		VkHash:      merged,
 		MaxDevices:  entry.MaxDevices,
@@ -448,7 +446,6 @@ func removeVKHashFromUser(password, hash string) error {
 	if remaining == entry.VkHash {
 		return nil
 	}
-	active := !entry.IsDeactivated
 	req := userAPIReq{
 		Password:    realPass,
 		Comment:     entry.Comment,
@@ -456,7 +453,6 @@ func removeVKHashFromUser(password, hash string) error {
 		TotalGB:     bytesToGB(entry.TotalBytes),
 		MaxDownMBps: entry.MaxDownMBps,
 		MaxUpMBps:   entry.MaxUpMBps,
-		Active:      &active,
 		Ports:       entry.Ports,
 		VkHash:      remaining,
 		MaxDevices:  entry.MaxDevices,

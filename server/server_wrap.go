@@ -173,7 +173,7 @@ func (s *wrapKeyStore) Unwrap(raw, dst []byte) (key []byte, m int, password stri
 func refreshWrapKeysFromDBLocked() error {
 	passwords := make([]string, 0, len(db.Passwords))
 	for password, entry := range db.Passwords {
-		if entry == nil || isPasswordExpired(entry) || (entry.IsDeactivated || entry.NativeDisabled) || isTrafficExceeded(entry) {
+		if entry == nil || isPasswordExpired(entry) || (entry.accessDisabled() || entry.NativeDisabled) || isTrafficExceeded(entry) {
 			continue
 		}
 		passwords = append(passwords, password)

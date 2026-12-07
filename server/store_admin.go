@@ -8,27 +8,28 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/ildarmaga/wdtt/pkg/paneldb"
 	"github.com/ildarmaga/wdtt/pkg/vkhash"
 	"golang.zx2c4.com/wireguard/device"
 )
 
 type panelUserUpdateReq struct {
-	OldPassword string    `json:"old_password"`
-	Password    string    `json:"password"`
-	DeviceID    string    `json:"device_id"`
-	DeviceIDs   *[]string `json:"device_ids"`
-	MaxDevices  int       `json:"max_devices"`
-	Comment     string    `json:"comment"`
-	ExpiresAt   int64     `json:"expires_at"`
-	TotalGB     float64   `json:"total_gb"`
-	MaxDownMBps float64   `json:"max_down_mbps"`
-	MaxUpMBps   float64   `json:"max_up_mbps"`
-	Active      *bool     `json:"active"`
-	Ports       string    `json:"ports"`
-	DtlsPort    int       `json:"dtls_port"`
-	WgPort      int       `json:"wg_port"`
-	ClientPort  int       `json:"client_port"`
-	UseCustomPorts bool   `json:"use_custom_ports"`
+	OldPassword    string    `json:"old_password"`
+	Password       string    `json:"password"`
+	DeviceID       string    `json:"device_id"`
+	DeviceIDs      *[]string `json:"device_ids"`
+	MaxDevices     int       `json:"max_devices"`
+	Comment        string    `json:"comment"`
+	ExpiresAt      int64     `json:"expires_at"`
+	TotalGB        float64   `json:"total_gb"`
+	MaxDownMBps    float64   `json:"max_down_mbps"`
+	MaxUpMBps      float64   `json:"max_up_mbps"`
+	Active         *bool     `json:"active"`
+	Ports          string    `json:"ports"`
+	DtlsPort       int       `json:"dtls_port"`
+	WgPort         int       `json:"wg_port"`
+	ClientPort     int       `json:"client_port"`
+	UseCustomPorts bool      `json:"use_custom_ports"`
 	VkHash         string    `json:"vk_hash"`
 	WbRoom         string    `json:"wb_room"`
 }
@@ -116,17 +117,15 @@ func applyPanelUserUpdateLocked(wgDev *device.Device, req panelUserUpdateReq, ma
 		return finalizeDeviceChangeLocked(wgDev, oldPassword, cur, &entry)
 	}
 
-	active := true
-	if req.Active != nil {
-		active = *req.Active
-	}
 	entry := *cur
+	if req.Active != nil {
+		entry.AccessPaused = !*req.Active
+	}
 	entry.Comment = strings.TrimSpace(req.Comment)
 	entry.ExpiresAt = req.ExpiresAt
 	entry.TotalBytes = gbToBytesPanel(req.TotalGB)
 	entry.MaxDownMBps = req.MaxDownMBps
 	entry.MaxUpMBps = req.MaxUpMBps
-	entry.IsDeactivated = !active
 	// UI: use_custom_ports=false + empty ports → clear. VK Creator sends Ports without the flag.
 	if req.UseCustomPorts {
 		entry.Ports = portsFromPanelReq(req)
@@ -144,22 +143,8 @@ func applyPanelUserUpdateLocked(wgDev *device.Device, req panelUserUpdateReq, ma
 	if req.MaxDevices > 0 {
 		entry.MaxDevices = req.MaxDevices
 	}
-	if newPassword != oldPassword {
-		if _, exists := db.Passwords[newPassword]; exists {
-			return fmt.Errorf("пароль уже существует")
-		}
-		entry.DownBytes = cur.DownBytes
-		entry.UpBytes = cur.UpBytes
-		entry.SubID = cur.SubID
-		entry.LastSeenAt = cur.LastSeenAt
-		delete(db.Passwords, oldPassword)
-		db.Passwords[newPassword] = &entry
-	} else {
-		entry.DownBytes = cur.DownBytes
-		entry.UpBytes = cur.UpBytes
-		entry.SubID = cur.SubID
-		entry.LastSeenAt = cur.LastSeenAt
-		db.Passwords[oldPassword] = &entry
+	if newPassword != oldPassword && db.Passwords[newPassword] != nil {
+		return fmt.Errorf("пароль уже существует")
 	}
 	if strings.TrimSpace(entry.SubID) == "" {
 		subID, err := genSubID()
@@ -190,12 +175,7 @@ func applyPanelUserUpdateLocked(wgDev *device.Device, req panelUserUpdateReq, ma
 	if entry.MaxDevices <= 0 {
 		entry.MaxDevices = cur.MaxDevices
 	}
-	savePass := oldPassword
-	if newPassword != oldPassword {
-		savePass = newPassword
-	}
-	db.Passwords[savePass] = &entry
-	if len(entry.DeviceIDs) > entryMaxDevices(&entry) && savePass != db.MainPassword {
+	if len(entry.DeviceIDs) > entryMaxDevices(&entry) {
 		return fmt.Errorf("привязано %d устройств — лимит %d, сначала отвяжите лишние", len(entry.DeviceIDs), entryMaxDevices(&entry))
 	}
 	// UI always sends device_ids → manageDevices=true. Password rename must still
@@ -204,25 +184,65 @@ func applyPanelUserUpdateLocked(wgDev *device.Device, req panelUserUpdateReq, ma
 		if err := persistUserRenameSQLiteLocked(oldPassword, newPassword, &entry); err != nil {
 			return err
 		}
+		delete(db.Passwords, oldPassword)
 	}
 	if manageDevices {
-		if err := finalizeDeviceChangeLocked(wgDev, savePass, cur, &entry); err != nil {
+		if err := finalizeDeviceChangeLocked(wgDev, newPassword, cur, &entry); err != nil {
 			return err
 		}
-		if newPassword != oldPassword {
-			if err := refreshWrapKeysFromDBLocked(); err != nil {
-				return err
-			}
+	} else if newPassword == oldPassword {
+		if err := persistUserEntrySQLiteLocked(newPassword, &entry); err != nil {
+			return err
 		}
-		return nil
+	}
+	db.Passwords[newPassword] = &entry
+	if entry.AccessPaused != cur.AccessPaused {
+		syncUserAccessLocked(wgDev, oldPassword, &entry)
 	}
 	if err := refreshWrapKeysFromDBLocked(); err != nil {
 		return err
 	}
-	if newPassword != oldPassword {
-		return nil
+	return nil
+}
+
+func syncUserAccessLocked(wgDev *device.Device, password string, entry *PasswordEntry) {
+	allowed := !entry.accessDisabled() && !entry.NativeDisabled && !isPasswordExpired(entry) && !isTrafficExceeded(entry)
+	for _, id := range allEntryDeviceIDs(entry) {
+		if dev := db.Devices[id]; wgDev != nil && dev != nil {
+			if allowed {
+				upsertPeerInWG(wgDev, dev)
+			} else {
+				removePeerFromWG(wgDev, dev)
+			}
+		}
 	}
-	return persistUserEntrySQLiteLocked(savePass, &entry)
+	if !allowed {
+		cancelRawSessionsForPassword(password)
+	}
+}
+
+func setPanelUserAccessLocked(wgDev *device.Device, password string, paused bool) error {
+	syncPanelDeviceEditsLocked()
+	if password == db.MainPassword {
+		return fmt.Errorf("доступ владельца нельзя отключить")
+	}
+	entry := db.Passwords[password]
+	if entry == nil {
+		return fmt.Errorf("пользователь не найден")
+	}
+	sqlDB, err := openServerPanelDB()
+	if err != nil {
+		return err
+	}
+	quotaBlocked, err := paneldb.SetUserAccessPaused(sqlDB, password, paused)
+	if err != nil {
+		return err
+	}
+	entry.AccessPaused = paused
+	entry.IsDeactivated = quotaBlocked || isTrafficExceeded(entry)
+	syncUserAccessLocked(wgDev, password, entry)
+	rememberUsersRevFromDisk()
+	return refreshWrapKeysFromDBLocked()
 }
 
 func finalizeDeviceChangeLocked(wgDev *device.Device, pass string, cur, entry *PasswordEntry) error {
@@ -299,6 +319,33 @@ func registerStoreAdminRoutes(mux *http.ServeMux, wgDev *device.Device) {
 		}
 		applySpeedLimitForPassword(applyPass)
 		log.Printf("[ADMIN] пользователь обновлён: %s", maskPassword(req.OldPassword))
+		writeAdminJSON(w, true, "")
+	})
+	mux.HandleFunc("/admin/users/access", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST only", http.StatusMethodNotAllowed)
+			return
+		}
+		if !adminReloadAuthorized(r) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		var req struct {
+			Password string `json:"password"`
+			Paused   *bool  `json:"paused"`
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 4096)
+		if err := readAdminJSON(r, &req); err != nil || req.Paused == nil || req.Password == "" {
+			writeAdminJSON(w, false, "укажите пароль и состояние доступа")
+			return
+		}
+		dbMutex.Lock()
+		err := setPanelUserAccessLocked(wgDev, req.Password, *req.Paused)
+		dbMutex.Unlock()
+		if err != nil {
+			writeAdminJSON(w, false, err.Error())
+			return
+		}
 		writeAdminJSON(w, true, "")
 	})
 	mux.HandleFunc("/admin/users/delete", func(w http.ResponseWriter, r *http.Request) {

@@ -122,7 +122,7 @@ func reloadDBFromDisk(wgDev *device.Device) error {
 				continue
 			}
 			entry := db.Passwords[pass]
-			if entry == nil || isPasswordExpired(entry) || (entry.IsDeactivated || entry.NativeDisabled) || isTrafficExceeded(entry) {
+			if entry == nil || isPasswordExpired(entry) || (entry.accessDisabled() || entry.NativeDisabled) || isTrafficExceeded(entry) {
 				removePeerFromWG(wgDev, dev)
 				cancelRawSessionsForDevice(deviceID)
 				cancelRawSessionsForPassword(pass)
@@ -138,7 +138,7 @@ func reloadDBFromDisk(wgDev *device.Device) error {
 				continue
 			}
 			entry := db.Passwords[pass]
-			if entry == nil || isPasswordExpired(entry) || (entry.IsDeactivated || entry.NativeDisabled) || isTrafficExceeded(entry) {
+			if entry == nil || isPasswordExpired(entry) || (entry.accessDisabled() || entry.NativeDisabled) || isTrafficExceeded(entry) {
 				cancelRawSessionsForDevice(deviceID)
 				cancelRawSessionsForPassword(pass)
 			}

@@ -149,15 +149,33 @@ func TestUserPatchIncremental(t *testing.T) {
 	if err := UpsertUser(db, "main", "pass1", u); err != nil {
 		t.Fatal(err)
 	}
-	if err := SetUserDeactivated(db, "pass1", true); err != nil {
+	if _, err := SetUserAccessPaused(db, "main", true); err == nil {
+		t.Fatal("allowed pausing the owner")
+	}
+	if _, err := SetUserAccessPaused(db, "pass1", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := UpdateUsersTraffic(db, map[string]TrafficSnapshot{"pass1": {UpBytes: 123, IsDeactivated: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if blocked, err := SetUserAccessPaused(db, "pass1", false); err != nil || !blocked {
+		t.Fatalf("unpause bypassed the quota: %t %v", blocked, err)
+	}
+	if _, err := SetUserAccessPaused(db, "pass1", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := ResetUserTraffic(db, "pass1"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := LoadStore(db)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.Users["pass1"].IsDeactivated {
-		t.Fatal("expected deactivated")
+	if user := got.Users["pass1"]; user == nil || !user.AccessPaused || user.IsDeactivated || user.UpBytes != 0 || user.SubID != "sub1" || user.Comment != "bot-user" {
+		t.Fatalf("reset must preserve manual pause and user settings: %+v", user)
+	}
+	if blocked, err := SetUserAccessPaused(db, "pass1", false); err != nil || blocked {
+		t.Fatalf("could not restore access after reset: %t %v", blocked, err)
 	}
 	if err := DeleteUser(db, "pass1", nil); err != nil {
 		t.Fatal(err)

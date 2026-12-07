@@ -26,7 +26,7 @@
           </div>
           <div v-else style="opacity:.7">После создания аккаунты назначаются автоматически из лаборатории; выбрать конкретный можно при редактировании.</div>
         </a-form-item>
-        <a-form-item v-if="!userModal.isMain" label="Активен">
+        <a-form-item v-if="!userModal.isMain" label="Доступ разрешён">
           <a-switch v-model="userForm.active"></a-switch>
         </a-form-item>
         <a-form-item>
@@ -479,6 +479,7 @@
         const inbound = this.modalInbound;
         this.apiLink = row.link || '';
         this.linkSnapshot = {
+          access_paused: row.access_paused === true,
           inbounds: (row.inbounds || ["wdtt"]).slice(),
           password: row.password_key || row.password,
           comment: row.comment || '',
@@ -497,7 +498,7 @@
           device_ids: (row.device_ids && row.device_ids.length) ? row.device_ids.slice() : (row.device_id ? String(row.device_id).split(', ').filter(Boolean) : []),
           max_devices: Number(row.max_devices) || 1,
           comment: row.comment || '',
-          active: row.active !== false,
+          active: !row.access_paused,
           unlimited: !row.expires_at,
           expiryDate: row.expires_at ? moment.unix(row.expires_at) : null,
           expires_at: row.expires_at || 0,
@@ -541,7 +542,7 @@
           onOk: async () => {
             self.userModal.resetting = true;
             try {
-              const res = await wdttFetchPost(basePath + 'panel/api/users/reset-traffic', { password: self.userForm.password });
+              const res = await wdttFetchPost(basePath + 'panel/api/users/reset-traffic', { password: self.userModal.oldPassword });
               const msg = await res.json();
               if (msg.success) {
                 Vue.prototype.$message.success('Трафик сброшен');
@@ -633,6 +634,7 @@
             client_port: Number(this.userForm.client_port) || 0,
           };
           if (this.userModal.isEdit) {
+            if (body.active === !this.linkSnapshot.access_paused) delete body.active;
             res = await wdttFetchPost(basePath + 'panel/api/users/update', { ...body, old_password: this.userModal.oldPassword });
           } else {
             res = await wdttFetchPost(basePath + 'panel/api/users/add', body);

@@ -168,7 +168,9 @@ func (a *App) handleUsersList(w http.ResponseWriter, r *http.Request) {
 			"traffic_used":     used,
 			"traffic_used_fmt": formatBytes(used),
 			"traffic_exceeded": trafficExceeded(entry),
-			"active":           !entry.IsDeactivated && !isPasswordExpired(entry),
+			"active":           !entry.AccessPaused && !entry.IsDeactivated && !isPasswordExpired(entry) && !trafficExceeded(entry),
+			"access_paused":    entry.AccessPaused,
+			"expired":          isPasswordExpired(entry),
 			"online":           userOnlineFromStats(pass, deviceIDsDisplay(entry), false, stats),
 			"last_seen_at":     entry.LastSeenAt,
 			"ports":            entry.Ports,
@@ -198,7 +200,7 @@ func (a *App) handleUsersList(w http.ResponseWriter, r *http.Request) {
 		u["devices_bound"] = len(bundle.boundDevices(nativeDevices))
 		if sessions, observed := bundle.liveSessions(now); observed {
 			u["protocol_sessions"] = sessions
-			if active, _ := u["active"].(bool); active && sessions > 0 {
+			if sessions > 0 {
 				u["online"] = true
 			}
 		}
@@ -209,6 +211,14 @@ func (a *App) handleUsersList(w http.ResponseWriter, r *http.Request) {
 		u["up_bytes"], u["down_bytes"] = up, down
 		u["up"], u["down"] = formatBytes(up), formatBytes(down)
 		u["traffic_used"], u["traffic_used_fmt"] = up+down, formatBytes(up+down)
+		total, _ := u["total_bytes"].(int64)
+		if total > 0 && up+down >= total {
+			u["traffic_exceeded"] = true
+			u["active"] = false
+		}
+		if active, _ := u["active"].(bool); !active {
+			u["online"] = false
+		}
 		u["route_tag"] = "vpn-user-" + id
 	}
 	sortUsersList(users)
@@ -268,15 +278,15 @@ func passwordEntryFromReq(req userAPIReq) *PasswordEntry {
 		active = *req.Active
 	}
 	entry := &PasswordEntry{
-		Comment:       strings.TrimSpace(req.Comment),
-		ExpiresAt:     req.ExpiresAt,
-		TotalBytes:    gbToBytes(req.TotalGB),
-		MaxDownMBps:   req.MaxDownMBps,
-		MaxUpMBps:     req.MaxUpMBps,
-		IsDeactivated: !active,
-		Ports:         portsFromReq(req),
-		MaxDevices:    req.MaxDevices,
-		VkHash:        vkhash.Normalize(req.VkHash),
+		Comment:      strings.TrimSpace(req.Comment),
+		ExpiresAt:    req.ExpiresAt,
+		TotalBytes:   gbToBytes(req.TotalGB),
+		MaxDownMBps:  req.MaxDownMBps,
+		MaxUpMBps:    req.MaxUpMBps,
+		AccessPaused: !active,
+		Ports:        portsFromReq(req),
+		MaxDevices:   req.MaxDevices,
+		VkHash:       vkhash.Normalize(req.VkHash),
 	}
 	if req.DeviceIDs != nil {
 		// Поле передано явно (в т.ч. пустой список = отвязать все устройства).
@@ -402,6 +412,29 @@ func (a *App) handleUserUpdate(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, err.Error(), 500)
 		return
 	}
+	jsonOK(w, nil)
+}
+
+func (a *App) handleUserAccess(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		jsonError(w, "Допустим только POST", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Password string `json:"password"`
+		Paused   *bool  `json:"paused"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	if err := readJSON(r, &req); err != nil || req.Password == "" || req.Paused == nil {
+		jsonError(w, "Укажите пользователя и состояние доступа", http.StatusBadRequest)
+		return
+	}
+	if err := wdttAdminPost("/admin/users/access", req); err != nil {
+		jsonError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	invalidatePasswordsCache()
 	jsonOK(w, nil)
 }
 

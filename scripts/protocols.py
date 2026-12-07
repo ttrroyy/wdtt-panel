@@ -989,8 +989,8 @@ def sync_subscription_bundles(rows_by_profile, refreshed_profiles):
         if master['total_bytes'] and used>=master['total_bytes']:
             # Native suspension also triggers its normal live peer revocation.
             with sqlite3.connect(ROOT.parent/'panel.db',timeout=5) as db:
-                db.execute('UPDATE wdtt_users SET is_deactivated=1 WHERE sub_id=?',(sub_id,))
-                db.execute("UPDATE wdtt_global SET users_rev=users_rev+1 WHERE id=1")
+                if db.execute('UPDATE wdtt_users SET is_deactivated=is_deactivated | 1 WHERE sub_id=? AND (is_deactivated & 1)=0',(sub_id,)).rowcount:
+                    db.execute("UPDATE wdtt_global SET users_rev=users_rev+1 WHERE id=1")
             for name,password in bundle['members'].items():
                 if active_profiles.get(name): enabled_user(name,password,False)
             connections=[]

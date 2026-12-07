@@ -178,6 +178,7 @@ func Run() error {
 	mux.HandleFunc(api+"users/import", app.requireAuthCSRF(app.handleUsersImport))
 	mux.HandleFunc(api+"users/add", app.requireAuthCSRF(app.handleUserAdd))
 	mux.HandleFunc(api+"users/update", app.requireAuthCSRF(app.handleUserUpdate))
+	mux.HandleFunc(api+"users/access", app.requireAuthCSRF(app.handleUserAccess))
 	mux.HandleFunc(api+"users/reset-traffic", app.requireAuthCSRF(app.handleUserResetTraffic))
 	mux.HandleFunc(api+"users/delete", app.requireAuthCSRF(app.handleUserDelete))
 	mux.HandleFunc(api+"password/main", app.requireAuthCSRF(app.handleMainPassword))

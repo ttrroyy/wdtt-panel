@@ -20,10 +20,6 @@ func UpsertUser(db *sql.DB, mainPassword, password string, u *User) error {
 	if password == strings.TrimSpace(mainPassword) {
 		maxDev = 0
 	}
-	deact := 0
-	if u.IsDeactivated {
-		deact = 1
-	}
 	tx, err := db.Begin()
 	if err != nil {
 		return err
@@ -49,7 +45,7 @@ func UpsertUser(db *sql.DB, mainPassword, password string, u *User) error {
 		sub_id=CASE WHEN excluded.sub_id != '' THEN excluded.sub_id ELSE wdtt_users.sub_id END,
 		last_seen_at=excluded.last_seen_at`,
 		password, u.DeviceID, maxDev, u.ExpiresAt, u.DownBytes, u.UpBytes,
-		u.TotalBytes, u.MaxDownMBps, u.MaxUpMBps, deact, u.Comment, u.Ports, u.VkHash, u.SubID, u.LastSeenAt,
+		u.TotalBytes, u.MaxDownMBps, u.MaxUpMBps, u.DeactivationFlags(), u.Comment, u.Ports, u.VkHash, u.SubID, u.LastSeenAt,
 	); err != nil {
 		return err
 	}
@@ -89,28 +85,31 @@ func RenameUserPassword(db *sql.DB, oldPass, newPass string) error {
 	return tx.Commit()
 }
 
-// SetUserDeactivated toggles is_deactivated for one user.
-func SetUserDeactivated(db *sql.DB, password string, deactivated bool) error {
-	password = strings.TrimSpace(password)
-	if password == "" {
-		return nil
-	}
-	deact := 0
-	if deactivated {
-		deact = 1
+// SetUserAccessPaused changes only manual access and returns the existing quota state.
+func SetUserAccessPaused(db *sql.DB, password string, paused bool) (bool, error) {
+	flags := 0
+	if paused {
+		flags = manualPause
 	}
 	tx, err := db.Begin()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`UPDATE wdtt_users SET is_deactivated = ? WHERE password = ?`, deact, password); err != nil {
-		return err
+	var status int
+	err = tx.QueryRow(`UPDATE wdtt_users SET is_deactivated = (is_deactivated & ~?) | ?
+		WHERE password = ? AND password != (SELECT main_password FROM wdtt_global WHERE id = 1)
+		RETURNING is_deactivated`, manualPause, flags, password).Scan(&status)
+	if err == sql.ErrNoRows {
+		return false, fmt.Errorf("пользователь не найден или является владельцем")
+	}
+	if err != nil {
+		return false, err
 	}
 	if err := bumpUsersRevInTx(tx); err != nil {
-		return err
+		return false, err
 	}
-	return tx.Commit()
+	return status&quotaDeactivation != 0, tx.Commit()
 }
 
 // DeleteUser removes user row, bindings, and listed devices.
@@ -183,7 +182,9 @@ func ResetUserTraffic(db *sql.DB, password string) error {
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`UPDATE wdtt_users SET up_bytes = 0, down_bytes = 0, is_deactivated = 0 WHERE password = ?`, password)
+	res, err := tx.Exec(`UPDATE wdtt_users SET up_bytes = 0, down_bytes = 0,
+		is_deactivated = is_deactivated & ~?
+		WHERE password = ?`, quotaDeactivation, password)
 	if err != nil {
 		return err
 	}

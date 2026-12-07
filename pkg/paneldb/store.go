@@ -29,7 +29,8 @@ func LoadStore(db *sql.DB) (*Store, error) {
 			&u.TotalBytes, &u.MaxDownMBps, &u.MaxUpMBps, &deactivated, &u.Comment, &u.Ports, &u.VkHash, &u.SubID, &u.LastSeenAt); err != nil {
 			return nil, err
 		}
-		u.IsDeactivated = deactivated != 0
+		u.IsDeactivated = deactivated&quotaDeactivation != 0
+		u.AccessPaused = deactivated&manualPause != 0
 		out.Users[pass] = u
 	}
 	drows, err := db.Query(`SELECT password, device_id FROM wdtt_user_devices ORDER BY password, sort_order`)
@@ -129,10 +130,6 @@ func SaveStore(db *sql.DB, src *Store, opts SaveOptions) error {
 		if pass == src.MainPassword {
 			u.MaxDevices = 0
 		}
-		deact := 0
-		if u.IsDeactivated {
-			deact = 1
-		}
 		subID := strings.TrimSpace(u.SubID)
 		if subID == "" && opts.PreserveSubIDs {
 			subID = existingSubIDs[pass]
@@ -142,7 +139,7 @@ func SaveStore(db *sql.DB, src *Store, opts SaveOptions) error {
 			max_down_mbps, max_up_mbps, is_deactivated, comment, ports, vk_hash, sub_id, last_seen_at
 		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			pass, u.DeviceID, u.MaxDevices, u.ExpiresAt, u.DownBytes, u.UpBytes,
-			u.TotalBytes, u.MaxDownMBps, u.MaxUpMBps, deact, u.Comment, u.Ports, u.VkHash, subID, u.LastSeenAt,
+			u.TotalBytes, u.MaxDownMBps, u.MaxUpMBps, u.DeactivationFlags(), u.Comment, u.Ports, u.VkHash, subID, u.LastSeenAt,
 		); err != nil {
 			return err
 		}

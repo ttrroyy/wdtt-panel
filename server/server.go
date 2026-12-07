@@ -105,6 +105,7 @@ type PasswordEntry struct {
 	Ports          string   `json:"ports,omitempty"` // "dtls,wg,tun"
 	NativeDisabled bool     `json:"-"`
 	IsDeactivated  bool     `json:"is_deactivated,omitempty"`
+	AccessPaused   bool     `json:"access_paused,omitempty"`
 	SubID          string   `json:"sub_id,omitempty"`
 	LastSeenAt     int64    `json:"last_seen_at,omitempty"`
 }
@@ -212,6 +213,10 @@ func saveDBLocked() error {
 		rememberUsersRevFromDisk()
 	}
 	return err
+}
+
+func (e *PasswordEntry) accessDisabled() bool {
+	return e.IsDeactivated || e.AccessPaused
 }
 
 func isPasswordExpired(entry *PasswordEntry) bool {
@@ -449,7 +454,7 @@ func addTrafficLocked(password string, bytes int64, isDownload bool) bool {
 		ensureMainPasswordEntryLocked()
 	}
 	e, ok := db.Passwords[password]
-	if !ok || e == nil || isPasswordExpired(e) || e.IsDeactivated || isTrafficExceeded(e) {
+	if !ok || e == nil || isPasswordExpired(e) || e.accessDisabled() || isTrafficExceeded(e) {
 		return false
 	}
 	if isDownload {

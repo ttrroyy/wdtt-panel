@@ -2,7 +2,10 @@ package server
 
 import (
 	"database/sql"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -204,14 +207,14 @@ func TestApplyPanelUserUpdateRenamesWithManageDevices(t *testing.T) {
 	active := true
 	devs := []string{"dev1"}
 	err := applyPanelUserUpdateLocked(nil, panelUserUpdateReq{
-		OldPassword: "oldpass",
-		Password:    "newpass",
-		DeviceIDs:   &devs,
-		MaxDevices:  2,
-		Comment:     "u1",
-		Active:      &active,
-		VkHash:      "hashA",
-		Ports:       "56000,56001,9000",
+		OldPassword:    "oldpass",
+		Password:       "newpass",
+		DeviceIDs:      &devs,
+		MaxDevices:     2,
+		Comment:        "u1",
+		Active:         &active,
+		VkHash:         "hashA",
+		Ports:          "56000,56001,9000",
 		UseCustomPorts: true,
 	}, true)
 	dbMutex.Unlock()
@@ -251,5 +254,55 @@ func TestApplyPanelUserUpdateRenamesWithManageDevices(t *testing.T) {
 	}
 	if !newAlive {
 		t.Fatal("newpass missing after sync")
+	}
+}
+
+func TestUserAccessAdminUpdatesRuntimeAndStore(t *testing.T) {
+	sqlDB := setupStoreAdminPanelDB(t)
+	if err := paneldb.UpsertUser(sqlDB, "main", "u1", &paneldb.User{Comment: "Keep", SubID: "u1-sub"}); err != nil {
+		t.Fatal(err)
+	}
+	oldDB, oldRev := db, appliedUsersRev
+	oldSecret, _ := adminReloadSecret.Load().(string)
+	t.Cleanup(func() {
+		db, appliedUsersRev = oldDB, oldRev
+		setAdminReloadSecret(oldSecret)
+	})
+	db = &Database{MainPassword: "main", Passwords: map[string]*PasswordEntry{}, Devices: map[string]*ClientDevice{}}
+	appliedUsersRev = 0
+	setAdminReloadSecret("test-token")
+	mux := http.NewServeMux()
+	registerStoreAdminRoutes(mux, nil)
+	post := func(body, token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/admin/users/access", strings.NewReader(body))
+		req.Header.Set("X-WDTT-Admin-Token", token)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		return w
+	}
+	if w := post(`{"password":"u1","paused":true}`, ""); w.Code != http.StatusUnauthorized {
+		t.Fatalf("expected auth protection, got %d", w.Code)
+	}
+	for _, tc := range []struct {
+		body   string
+		paused bool
+	}{
+		{`{"password":"u1","paused":true}`, true},
+		{`{"password":"u1","paused":false}`, false},
+	} {
+		w := post(tc.body, "test-token")
+		if !strings.Contains(w.Body.String(), `"ok":true`) {
+			t.Fatalf("access update: %s", w.Body.String())
+		}
+		store, err := paneldb.LoadStore(sqlDB)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e := db.Passwords["u1"]; e == nil || e.accessDisabled() != tc.paused {
+			t.Fatalf("runtime did not apply access state: %+v", db.Passwords["u1"])
+		}
+		if u := store.Users["u1"]; u.AccessPaused != tc.paused || u.SubID != "u1-sub" || u.Comment != "Keep" {
+			t.Fatalf("wrong user state: %+v", u)
+		}
 	}
 }

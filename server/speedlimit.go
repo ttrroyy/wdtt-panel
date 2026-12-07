@@ -217,7 +217,7 @@ func syncAllSpeedLimits() {
 
 	hasLimits := false
 	for _, entry := range db.Passwords {
-		if entry == nil || entry.IsDeactivated {
+		if entry == nil || entry.accessDisabled() {
 			continue
 		}
 		if entry.MaxDownMBps > 0 || entry.MaxUpMBps > 0 {
@@ -231,7 +231,7 @@ func syncAllSpeedLimits() {
 		return
 	}
 	for _, entry := range db.Passwords {
-		if entry == nil || entry.IsDeactivated {
+		if entry == nil || entry.accessDisabled() {
 			continue
 		}
 		if entry.MaxDownMBps <= 0 && entry.MaxUpMBps <= 0 {

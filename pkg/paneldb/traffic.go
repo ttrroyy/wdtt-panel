@@ -26,12 +26,12 @@ func UpdateUsersTraffic(db *sql.DB, updates map[string]TrafficSnapshot) error {
 		}
 		deact := 0
 		if u.IsDeactivated {
-			deact = 1
+			deact = quotaDeactivation
 		}
 		if _, err := tx.Exec(`UPDATE wdtt_users SET
 			up_bytes = ?,
 			down_bytes = ?,
-			is_deactivated = ?,
+			is_deactivated = is_deactivated | ?,
 			last_seen_at = CASE WHEN ? > last_seen_at THEN ? ELSE last_seen_at END
 			WHERE password = ?`,
 			u.UpBytes, u.DownBytes, deact, u.LastSeenAt, u.LastSeenAt, pass,
