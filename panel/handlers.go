@@ -234,6 +234,8 @@ func (a *App) handleUsersList(w http.ResponseWriter, r *http.Request) {
 		"protocols": paneldb.VPNProtocols,
 		"devices":   devices,
 		"inbound": map[string]interface{}{
+			"raw_enable":        inbound.RawEnable,
+			"raw_direct_port":   inbound.EffectiveRawDirectPort(),
 			"tag":               inbound.Tag,
 			"sub_title":         a.cfg.SubTitle,
 			"remark":            inbound.Remark,

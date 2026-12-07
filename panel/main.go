@@ -61,6 +61,9 @@ func Run() error {
 		}()
 	}
 	if installationRole() == "panel" {
+		if _, err := runCmd("systemctl", "try-restart", "wdtt-panel-firewall.service"); err != nil {
+			log.Printf("panel firewall refresh: %v", err)
+		}
 		startStatusCollector()
 	}
 	if installationRole() != "node" {

@@ -284,9 +284,17 @@
                     <div class="wdtt-head">
                       <span class="wdtt-brand">WDTT</span>
                       <div class="wdtt-tags">
-                        <a-tag color="blue" title="Онлайн (WG + RAW)">Онлайн: [[ status.wdtt.activeUsers ]]</a-tag>
-                        <a-tag color="cyan" title="DTLS / WireGuard сессии">WDTT: [[ Math.max(0, (status.wdtt.sessions || 0) - (status.wdtt.rawSessions || 0)) ]]</a-tag>
-                        <a-tag color="orange" title="Сколько клиентов сейчас в режиме RAW (не настройка; 0 = никто не подключён в RAW)">RAW: [[ status.wdtt.rawSessions || 0 ]]</a-tag>
+                        <a-popover trigger="click" :overlay-class-name="themeSwitcher.currentTheme" title="Устройства онлайн">
+                          <template #content>
+                            <div v-if="!status.wdtt.online || !status.wdtt.online.length">Нет активных устройств</div>
+                            <ul v-else style="margin:0;padding-inline-start:18px;max-height:240px;overflow:auto">
+                              <li v-for="(user, index) in status.wdtt.online" :key="index">[[ user.name ]] · [[ user.mode ]]</li>
+                            </ul>
+                          </template>
+                          <a-button size="small" icon="team">Онлайн [[ status.wdtt.activeUsers ]]</a-button>
+                        </a-popover>
+                        <a-tag color="cyan">WDTT [[ status.wdtt.wgUsers ]]</a-tag>
+                        <a-tag color="orange">RAW [[ status.wdtt.rawUsers ]]</a-tag>
                         <a-tag color="purple">[[ status.wdtt.ifaceShort ]]</a-tag>
                       </div>
                     </div>
@@ -335,7 +343,7 @@
                 </a-card>
               </a-col>
               <a-col :xs="24" :sm="24" :lg="12">
-                <a-card title='{{ i18n "pages.index.overallSpeed" }}' hoverable>
+                <a-card title="Скорость WDTT и RAW" hoverable>
                   <a-row :gutter="isMobile ? [8,8] : 0">
                     <a-col :span="12">
                       <a-custom-statistic
@@ -363,8 +371,9 @@
                 </a-card>
               </a-col>
               <a-col :xs="24" :sm="24" :lg="12">
-                <a-card title='{{ i18n "pages.index.totalData" }}' hoverable>
+                <a-card title="Трафик VPN и Xray" hoverable>
                   <a-row :gutter="isMobile ? [8,8] : 0">
+                    <a-col :span="24" style="margin-bottom:6px">VPN</a-col>
                     <a-col :span="12">
                       <a-custom-statistic
                         :value="SizeFormatter.sizeFormat(status.netTraffic.sent)">
@@ -381,6 +390,9 @@
                         </template>
                       </a-custom-statistic>
                     </a-col>
+                    <a-col :span="24" style="margin:8px 0 6px">Xray</a-col>
+                    <a-col :span="12">↑ [[ SizeFormatter.sizeFormat(status.xrayTraffic.sent) ]]</a-col>
+                    <a-col :span="12">↓ [[ SizeFormatter.sizeFormat(status.xrayTraffic.recv) ]]</a-col>
                   </a-row>
                 </a-card>
               </a-col>
@@ -905,6 +917,7 @@
       this.mem = new CurTotal(0, 0);
       this.netIO = { up: 0, down: 0 };
       this.netTraffic = { sent: 0, recv: 0 };
+      this.xrayTraffic = { sent: 0, recv: 0 };
       this.publicIP = { ipv4: 0, ipv6: 0 };
       this.swap = new CurTotal(0, 0);
       this.tcpCount = 0;
@@ -918,7 +931,7 @@
       };
 
       this.xray = { state: 'stop', stateMsg: "", errorMsg: "", version: "", color: "", uptime: 0 };
-      this.wdtt = { state: 'stop', stateMsg: "", errorMsg: "", color: "", activeUsers: 0, sessions: 0, rawSessions: 0, iface: "", ifaceShort: "wdtt0", mainPassword: "", downGB: "0", upGB: "0", downBytes: 0, upBytes: 0, uptime: 0, serverUptime: 0 };
+      this.wdtt = { state: 'stop', stateMsg: "", errorMsg: "", color: "", activeUsers: 0, wgUsers: 0, rawUsers: 0, online: [], iface: "", ifaceShort: "wdtt0", mainPassword: "", downGB: "0", upGB: "0", downBytes: 0, upBytes: 0, uptime: 0, serverUptime: 0 };
       this.wdttServerColor = "orange";
 
       if (data == null) {
@@ -934,6 +947,7 @@
       this.mem = new CurTotal(data.mem.current, data.mem.total);
       this.netIO = data.netIO;
       this.netTraffic = data.netTraffic;
+      this.xrayTraffic = data.xrayTraffic || this.xrayTraffic;
       this.publicIP = data.publicIP;
       this.swap = new CurTotal(data.swap.current, data.swap.total);
       this.tcpCount = data.tcpCount;

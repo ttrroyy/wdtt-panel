@@ -172,7 +172,7 @@ tar --exclude=.git --exclude=.task --exclude=graphify-out --exclude=__pycache__ 
 install -m 755 "$SOURCE_DIR/scripts/wdtt-mtu-rules.sh" /usr/local/bin/wdtt-mtu-rules.sh
 if [[ ! -x /usr/local/wdtt-xray/bin/xray-linux-amd64 ]]; then
     XRAY_TEMP=$(mktemp -d /tmp/wdtt-xray.XXXXXX)
-    curl -fsSL "https://github.com/XTLS/Xray-core/releases/download/v26.6.1/Xray-linux-${XRAY_ARCH}.zip" -o "$XRAY_TEMP/xray.zip"
+    curl -fsSL "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-${XRAY_ARCH}.zip" -o "$XRAY_TEMP/xray.zip"
     unzip -q "$XRAY_TEMP/xray.zip" -d "$XRAY_TEMP/files"
     install -d /usr/local/wdtt-xray/bin
     install -m 755 "$XRAY_TEMP/files/xray" /usr/local/wdtt-xray/bin/xray-linux-amd64

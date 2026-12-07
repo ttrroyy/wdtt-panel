@@ -492,8 +492,10 @@ def display_users(name):
         row['max_mbps']=meta.get('max_mbps',0)
         row['enabled']=not row.get('is_deactivated',False) and row.get('active',True) and row.get('status','active')=='active' and not (row.get('expires_at',0) and row['expires_at']<=time.time())
         if name=='qwdtt':
-            row['link']='qwdtt://config?'+urllib.parse.urlencode({'name':row['name'],'peer':f'{cfg["host"]}:{port}','pass':password,
-                                                              'hashes':row.get('vk_hash',''),'workers':9,'port':cfg['client_port'],
+            host=cfg['host']
+            peer=f'[{host.strip("[]")}]:{port}' if ':' in host else f'{host}:{port}'
+            row['link']='qwdtt://config?'+urllib.parse.urlencode({'name':row['name'],'peer':peer,'pass':password,
+                                                              'hashes':row.get('vk_hash',''),'workers':9,'port':cfg['client_port'],'wg':cfg['wg_port'],
                                                               **({'raw':row.get('raw_port') or cfg['raw_port']} if cfg['raw_enabled'] else {}),
                                                               **({'direct':row.get('direct_port') or cfg['direct_port']} if cfg['direct_enabled'] else {}),
                                                               **({'dk':row['diag_key']} if row.get('diag_key') else {})})
@@ -1064,12 +1066,10 @@ def routing_snapshot(rows_by_profile):
 
 def apply_routes(ingress):
     run('iptables','-w','3','-t','mangle','-N','WDTT_PANEL',check=False)
-    ipt('mangle','PREROUTING','-j','WDTT_PANEL')
     if not any('fwmark 0x77/0xff' in line and 'lookup 10990' in line for line in run('ip','rule','show').splitlines()):
         run('ip','rule','add','priority','10990','fwmark','0x77/0xff','lookup','10990')
     run('ip','route','replace','local','0.0.0.0/0','dev','lo','table','10990')
     run('sysctl','-qw','net.ipv4.conf.all.rp_filter=0')
-    ipt('filter','INPUT','-m','mark','--mark','0x77/0xff','-j','ACCEPT')
     lines=['*mangle',':WDTT_PANEL - [0:0]','-F WDTT_PANEL']
     lines.extend(edge.bypass_rules())
     for iface,address,port in ingress:
@@ -1079,7 +1079,13 @@ def apply_routes(ingress):
             parts+=['-j','TPROXY','--on-ip','127.0.0.1','--on-port',str(port),'--tproxy-mark','0x77/0xff']
             lines.append(' '.join(parts))
     lines.append('COMMIT')
-    run('iptables-restore','--noflush',input='\n'.join(lines)+'\n')
+    run('iptables-restore','-w','3','--noflush',input='\n'.join(lines)+'\n')
+    ensure_route_hooks()
+
+
+def ensure_route_hooks():
+    ipt('mangle','PREROUTING','-j','WDTT_PANEL')
+    ipt('filter','INPUT','-m','mark','--mark','0x77/0xff','-j','ACCEPT')
 
 
 def bandwidth(name, rows):
@@ -1167,6 +1173,11 @@ def reconcile():
     path=ROOT/'routing.signature'; signature=hashlib.sha256(json.dumps(ingress).encode()).hexdigest()
     if not path.exists() or path.read_text()!=signature:
         apply_routes(ingress); atomic(path,signature)
+    else:
+        # UFW reloads may drop the jump or the chain without changing the configured routes.
+        exists=subprocess.run(['iptables','-w','3','-t','mangle','-S','WDTT_PANEL'],capture_output=True).returncode==0
+        if exists:ensure_route_hooks()
+        else:apply_routes(ingress)
     atomic(ROOT.parent/'protocol-inbounds.json',generated)
     atomic(ROOT/'health.json',{'updated_at':int(time.time()),'errors':errors})
 
@@ -1211,7 +1222,8 @@ if __name__=='__main__':
         elif len(sys.argv)>1 and sys.argv[1]=='edge-run':
             edge.serve(sys.argv[2])
         elif len(sys.argv)>1 and sys.argv[1]=='watch':
-            (ROOT/'routing.signature').unlink(missing_ok=True)
+            for name in ('routing.signature','ports.signature'):
+                (ROOT/name).unlink(missing_ok=True)
             while True:
                 try: reconcile()
                 except Exception as error: print(str(error),file=sys.stderr,flush=True)

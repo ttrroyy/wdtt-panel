@@ -153,7 +153,7 @@ func installPanelVersion(tag string) error {
 	log.Printf("[PANEL] updated to %s (%s)", tag, dest)
 	go func() {
 		time.Sleep(800 * time.Millisecond)
-		if err := exec.Command("systemctl", "try-restart", "wdtt-protocol@*.service", "wdtt-edge@*.service", "wdtt-protocol-watch.service", "wdtt-fleet.service").Run(); err != nil {
+		if err := exec.Command("systemctl", "try-restart", "wdtt-protocol@*.service", "wdtt-edge@*.service", "wdtt-protocol-watch.service", "wdtt-fleet.service", "wdtt-panel-firewall.service").Run(); err != nil {
 			log.Printf("[PANEL] restart updated services: %v", err)
 		}
 		if err := restartPanelService(); err != nil {

@@ -121,6 +121,9 @@ func enableUFW(cfg *PanelConfig) (map[string]interface{}, error) {
 	if cfg != nil && cfg.BlockPing {
 		_ = setUFWBlockPing(true)
 	}
+	if _, err := runCmd("systemctl", "try-restart", "wdtt-panel-firewall.service"); err != nil {
+		return nil, fmt.Errorf("UFW включён, не удалось обновить правила панели: %w", err)
+	}
 	ports, _ := listFirewallPorts()
 	if ports == nil {
 		ports = []FirewallPort{}

@@ -99,14 +99,15 @@ func BuildPanelLink(p PanelLinkParams) (string, error) {
 		dtls = 56000
 	}
 	pl := Payload{
-		Vpn:  strings.TrimSpace(p.VpnName),
-		Name: strings.TrimSpace(p.UserName),
-		IP:   strings.TrimSpace(p.Host),
-		Dtls: dtls,
-		Raw:  p.RawPort,
-		Pass: strings.TrimSpace(p.Password),
-		Did:  strings.TrimSpace(p.DeviceID),
-		Sub:  strings.TrimSpace(p.SubURL),
+		Vpn:    strings.TrimSpace(p.VpnName),
+		Name:   strings.TrimSpace(p.UserName),
+		IP:     strings.TrimSpace(p.Host),
+		Dtls:   dtls,
+		Wg:     p.WgPort,
+		Raw:    p.RawPort,
+		Pass:   strings.TrimSpace(p.Password),
+		Did:    strings.TrimSpace(p.DeviceID),
+		Sub:    strings.TrimSpace(p.SubURL),
 		WbRoom: strings.TrimSpace(p.WbRoom),
 	}
 	if h := strings.TrimSpace(p.VkHash); h != "" {
@@ -125,6 +126,7 @@ func BuildBotLink(p BotLinkParams) (string, error) {
 		Ps:   strings.TrimSpace(p.Remark),
 		IP:   strings.TrimSpace(p.Host),
 		Dtls: dtls,
+		Wg:   p.WgPort,
 		Raw:  p.RawPort,
 		Pass: strings.TrimSpace(p.Password),
 	}

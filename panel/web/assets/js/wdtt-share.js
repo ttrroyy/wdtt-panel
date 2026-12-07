@@ -11,6 +11,8 @@ function wdttBuildShareLink(opts) {
     dtls: Number(opts.dtls) || 56000,
     pass: password,
   };
+  if (Number(opts.wg) > 0) obj.wg = Number(opts.wg);
+  if (Number(opts.raw) > 0) obj.raw = Number(opts.raw);
   if (opts.deviceId) obj.did = opts.deviceId;
   if (opts.subUrl) obj.sub = opts.subUrl;
   if (typeof wdttFormatVkHashes === 'function') {

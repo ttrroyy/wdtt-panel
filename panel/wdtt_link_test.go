@@ -9,7 +9,7 @@ func TestBuildAllSubscriptionLinks(t *testing.T) {
 	entry := &PasswordEntry{
 		Comment: "TestUser",
 		VkHash:  "abc123,def456",
-		Ports:   "56000,56001,9000",
+		Ports:   "58101,58129,9011",
 	}
 	inbound := WdttInboundConfig{
 		ServerHost: "94.156.114.115",
@@ -17,6 +17,7 @@ func TestBuildAllSubscriptionLinks(t *testing.T) {
 		WgPort:     56001,
 		ClientPort: 9000,
 		Tag:        "WDTT",
+		RawEnable:  true, RawDirectPort: 58117,
 	}
 	links, titles, err := buildAllSubscriptionLinks("94.156.114.115", "mypass", "TestUser", "WDTT VPN", entry, inbound, "https://example.com/sub/abc")
 	if err != nil {
@@ -30,6 +31,19 @@ func TestBuildAllSubscriptionLinks(t *testing.T) {
 	}
 	if titles[0] != "WDTT JSON" {
 		t.Fatalf("first title %q", titles[0])
+	}
+	payload, err := decodeWdttShareLink(links[0])
+	if err != nil || payload.Dtls != 58101 || payload.Wg != 58129 || payload.Raw != 58117 {
+		t.Fatalf("transport ports missing from link: %+v (%v)", payload, err)
+	}
+	inbound.RawEnable = false
+	link, err := buildWdttShareLink("94.156.114.115", "mypass", "TestUser", "WDTT VPN", "", "", entry, inbound, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err = decodeWdttShareLink(link)
+	if err != nil || payload.Raw != 0 || payload.Wg != 58129 {
+		t.Fatalf("disabled RAW advertised: %+v (%v)", payload, err)
 	}
 	foundColon := false
 	foundQwdtt := false

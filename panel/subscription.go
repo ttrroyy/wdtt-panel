@@ -405,6 +405,7 @@ func qwdttSubscriptionProfiles(connections []protocolSubscriptionConnection) []m
 			"protocol": "qwdtt", "name": q.Get("name"), "peer": q.Get("peer"), "password": q.Get("pass"),
 			"hashes": q.Get("hashes"), "workers": workers, "port": port, "diagKey": q.Get("dk"),
 			"rawPort": subscriptionPort(q.Get("raw")), "directPort": subscriptionPort(q.Get("direct")),
+			"wgPort": subscriptionPort(q.Get("wg")),
 		})
 	}
 	return profiles

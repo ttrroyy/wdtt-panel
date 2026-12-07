@@ -290,6 +290,14 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(updated['secret'],original['secret']);self.assertEqual(updated['admin_token'],original['admin_token'])
         self.assertEqual(updated['dns'],'8.8.8.8,1.1.1.1')
 
+    def test_active_ufw_preserves_its_rules_and_drops_old_panel_jump(self):
+        installed='-P INPUT DROP\n-A INPUT -i eth0 -j WDTT_PANEL_INPUT\n-A INPUT -j ufw-user-input\n'
+        with patch.object(firewall,'command',side_effect=[installed,'']) as command, patch.object(firewall.subprocess,'run') as run:
+            firewall.apply_input_filter('iptables','-4','icmp',[56000],[22],True)
+            self.assertEqual(len(command.call_args_list),2)
+            command.assert_called_with('iptables','-w','3','-D','INPUT','-i','eth0','-j','WDTT_PANEL_INPUT')
+            run.assert_not_called()
+
     def test_firewall_tracks_configured_protocol_ports(self):
         rules=firewall.rules('CHAIN','ens3',[57500,58000])
         udp=[line for line in rules if '-p udp' in line]

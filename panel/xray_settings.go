@@ -211,6 +211,7 @@ func writeXrayConfig(raw string) error {
 	if err := json.Unmarshal([]byte(merged), &cfg); err != nil {
 		return err
 	}
+	ensureXrayStatsAPI(cfg)
 	ensureRedirectInSniffingForAccessLog(cfg)
 	mergeProtocolInbounds(cfg)
 	ensureXrayLogFiles(cfg)
@@ -252,8 +253,8 @@ func defaultXrayPolicy() map[string]interface{} {
 		"system": map[string]interface{}{
 			"statsInboundDownlink":  true,
 			"statsInboundUplink":    true,
-			"statsOutboundDownlink": false,
-			"statsOutboundUplink":   false,
+			"statsOutboundDownlink": true,
+			"statsOutboundUplink":   true,
 		},
 	}
 }
@@ -280,6 +281,17 @@ func ensureRedirectInSniffingForAccessLog(cfg map[string]interface{}) {
 }
 
 func ensureXrayStatsAPI(cfg map[string]interface{}) {
+	policy, _ := cfg["policy"].(map[string]interface{})
+	if policy == nil {
+		policy = defaultXrayPolicy()
+		cfg["policy"] = policy
+	}
+	system, _ := policy["system"].(map[string]interface{})
+	if system == nil {
+		system = map[string]interface{}{}
+		policy["system"] = system
+	}
+	system["statsOutboundDownlink"], system["statsOutboundUplink"] = true, true
 	if cfg["stats"] == nil {
 		cfg["stats"] = map[string]interface{}{}
 	}
@@ -291,6 +303,18 @@ func ensureXrayStatsAPI(cfg map[string]interface{}) {
 				"LoggerService",
 				"StatsService",
 			},
+		}
+	} else if api, ok := cfg["api"].(map[string]interface{}); ok {
+		services, _ := api["services"].([]interface{})
+		hasStats := false
+		for _, service := range services {
+			if service == "StatsService" {
+				hasStats = true
+				break
+			}
+		}
+		if !hasStats {
+			api["services"] = append(services, "StatsService")
 		}
 	}
 
@@ -385,10 +409,7 @@ func patchXrayStatsAPIOnDisk() error {
 	if err != nil {
 		return err
 	}
-	if err := validateXrayConfig(string(merged)); err != nil {
-		return err
-	}
-	if err := persistXrayConfigRaw(string(merged)); err != nil {
+	if err := writeXrayConfig(string(merged)); err != nil {
 		return err
 	}
 	return serviceRestart(xrayServiceUnit)

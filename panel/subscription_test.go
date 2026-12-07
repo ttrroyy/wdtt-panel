@@ -55,12 +55,12 @@ func TestSubscriptionUsesBase64(t *testing.T) {
 func TestQwdttSubscriptionProfiles(t *testing.T) {
 	profiles := qwdttSubscriptionProfiles([]protocolSubscriptionConnection{
 		{Link: "mrtt://other"},
-		{Link: "qwdtt://config?peer=node.example%3A56100&pass=secret-a&name=Node+A&dk=diag&raw=56103&direct=56102"},
+		{Link: "qwdtt://config?peer=node.example%3A56100&pass=secret-a&name=Node+A&dk=diag&raw=56103&direct=56102&wg=56127"},
 		{Link: "qwdtt://config?peer=other.example%3A56200&pass=secret-b&workers=18&port=9010"},
 		{Link: "qwdtt://config?peer=broken"},
 	})
 	if len(profiles) != 2 || profiles[0]["peer"] != "node.example:56100" || profiles[0]["diagKey"] != "diag" ||
-		profiles[0]["name"] != "Node A" || profiles[0]["rawPort"] != 56103 || profiles[0]["directPort"] != 56102 ||
+		profiles[0]["name"] != "Node A" || profiles[0]["rawPort"] != 56103 || profiles[0]["directPort"] != 56102 || profiles[0]["wgPort"] != 56127 ||
 		profiles[1]["workers"] != 18 || profiles[1]["port"] != 9010 {
 		t.Fatalf("unexpected qWDTT profiles: %#v", profiles)
 	}

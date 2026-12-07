@@ -23,7 +23,7 @@ func buildWdttShareLink(serverIP, password, remark, vpnTitle, deviceID, vkHash s
 	if host == "" {
 		host = serverIP
 	}
-	dtls, _, _ := resolveUserPorts(entry, inbound)
+	dtls, wg, _ := resolveUserPorts(entry, inbound)
 	userName := strings.TrimSpace(remark)
 	if userName == "" && entry != nil {
 		userName = strings.TrimSpace(entry.Comment)
@@ -49,10 +49,10 @@ func buildWdttShareLink(serverIP, password, remark, vpnTitle, deviceID, vkHash s
 		SubURL:   subURL,
 		WbRoom:   "",
 		DtlsPort: dtls,
+		WgPort:   wg,
 		RawPort:  rawPort,
 	})
 }
-
 
 // buildAllSubscriptionLinks — все форматы из вкладки «Подключения» профиля.
 func buildAllSubscriptionLinks(linkHost, password, remark, vpnTitle string, entry *PasswordEntry, inbound WdttInboundConfig, subURL string) (links, titles []string, err error) {

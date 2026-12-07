@@ -43,18 +43,20 @@ type serverStatus struct {
 		Uptime   uint64       `json:"uptime"`
 	} `json:"xray"`
 	Wdtt struct {
-		State       processState `json:"state"`
-		ErrorMsg    string       `json:"errorMsg"`
-		ActiveUsers int          `json:"activeUsers"`
-		Sessions    int          `json:"sessions"`
-		Iface       string       `json:"iface"`
-		MainPass    string       `json:"mainPassword"`
-		DownGB      string       `json:"downGB"`
-		UpGB        string       `json:"upGB"`
-		DownBytes   int64        `json:"downBytes"`
-		UpBytes     int64        `json:"upBytes"`
-		Uptime      uint64       `json:"uptime"`
-		ServerUptime uint64      `json:"serverUptime"`
+		State        processState    `json:"state"`
+		ErrorMsg     string          `json:"errorMsg"`
+		ActiveUsers  int             `json:"activeUsers"`
+		WgUsers      int             `json:"wgUsers"`
+		RawUsers     int             `json:"rawUsers"`
+		Online       []dashboardUser `json:"online,omitempty"`
+		Iface        string          `json:"iface"`
+		MainPass     string          `json:"mainPassword"`
+		DownGB       string          `json:"downGB"`
+		UpGB         string          `json:"upGB"`
+		DownBytes    int64           `json:"downBytes"`
+		UpBytes      int64           `json:"upBytes"`
+		Uptime       uint64          `json:"uptime"`
+		ServerUptime uint64          `json:"serverUptime"`
 	} `json:"wdtt"`
 	Uptime   uint64    `json:"uptime"`
 	Loads    []float64 `json:"loads"`
@@ -64,11 +66,9 @@ type serverStatus struct {
 		Up   uint64 `json:"up"`
 		Down uint64 `json:"down"`
 	} `json:"netIO"`
-	NetTraffic struct {
-		Sent uint64 `json:"sent"`
-		Recv uint64 `json:"recv"`
-	} `json:"netTraffic"`
-	PublicIP struct {
+	NetTraffic  dashboardTraffic `json:"netTraffic"`
+	XrayTraffic dashboardTraffic `json:"xrayTraffic"`
+	PublicIP    struct {
 		IPv4 string `json:"ipv4"`
 		IPv6 string `json:"ipv6"`
 	} `json:"publicIP"`
@@ -77,6 +77,16 @@ type serverStatus struct {
 		Wdtt   serviceUsage `json:"wdtt"`
 		Uptime uint64       `json:"uptime"`
 	} `json:"appStats"`
+}
+
+type dashboardTraffic struct {
+	Sent uint64 `json:"sent"`
+	Recv uint64 `json:"recv"`
+}
+
+type dashboardUser struct {
+	Name string `json:"name"`
+	Mode string `json:"mode"`
 }
 
 type serviceUsage struct {
@@ -171,11 +181,10 @@ func collectServerStatus() *serverStatus {
 	s.Uptime = readOSUptime()
 	s.TCPCount, s.UDPCount = readConnCounts()
 	s.NetIO.Up, s.NetIO.Down = vpnTrafficSpeed()
-	if db, err := loadPasswordsCached(); err == nil && db != nil {
-		s.NetTraffic.Sent, s.NetTraffic.Recv = combinedTrafficTotals(db)
-	} else {
-		s.NetTraffic.Sent, s.NetTraffic.Recv = combinedTrafficTotals(nil)
-	}
+	db, _ := loadPasswordsCached()
+	s.NetTraffic.Sent, s.NetTraffic.Recv = dashboardVPNTraffic(db)
+	xrayUp, xrayDown := syncXrayTrafficTotals()
+	s.XrayTraffic = dashboardTraffic{Sent: uint64(xrayUp), Recv: uint64(xrayDown)}
 	s.PublicIP.IPv4 = cachedIPv4
 	s.PublicIP.IPv6 = cachedIPv6
 	if s.PublicIP.IPv4 == "" {
@@ -190,7 +199,7 @@ func collectServerStatus() *serverStatus {
 	s.AppStats.Wdtt = readServiceUsage(wdttServiceUnit)
 
 	fillXrayStatus(s)
-	fillWdttStatus(s)
+	fillWdttStatus(s, db)
 
 	appendCPUHistory(s.CPU)
 	return s
@@ -213,9 +222,8 @@ func fillXrayStatus(s *serverStatus) {
 	s.Xray.State = stateStop
 }
 
-func fillWdttStatus(s *serverStatus) {
+func fillWdttStatus(s *serverStatus, db *PasswordsDB) {
 	stats := loadServerStats()
-	db, _ := loadPasswordsCached()
 	if serviceActive(wdttServiceUnit) {
 		s.Wdtt.State = stateRunning
 	} else {
@@ -225,10 +233,7 @@ func fillWdttStatus(s *serverStatus) {
 	}
 	if stats != nil {
 		s.Wdtt.ActiveUsers = stats.ActiveUsers
-		if n := len(stats.Online); n > 0 || stats.ActiveUsers > 0 {
-			s.Wdtt.ActiveUsers = n
-		}
-		s.Wdtt.Sessions = stats.Sessions
+		s.Wdtt.Online, s.Wdtt.WgUsers, s.Wdtt.RawUsers = dashboardOnlineUsers(stats, db)
 	}
 	if db != nil {
 		up, down := passwordsTrafficTotals(db)
@@ -242,6 +247,31 @@ func fillWdttStatus(s *serverStatus) {
 		s.Wdtt.Uptime = t
 	}
 	s.Wdtt.ServerUptime = fetchWdttServerUptimeSec()
+}
+
+func dashboardOnlineUsers(stats *ServerStats, db *PasswordsDB) (online []dashboardUser, wg, raw int) {
+	for _, device := range stats.Online {
+		mode, _ := device["mode"].(string)
+		switch mode {
+		case "wg":
+			mode = "WDTT"
+			wg++
+		case "raw":
+			mode = "RAW"
+			raw++
+		default:
+			continue
+		}
+		label, _ := device["user"].(string)
+		password, _ := device["password"].(string)
+		if db != nil {
+			if entry := db.Passwords[password]; entry != nil && entry.Comment != "" {
+				label = entry.Comment
+			}
+		}
+		online = append(online, dashboardUser{Name: label, Mode: mode})
+	}
+	return
 }
 
 func readServiceUsage(unit string) serviceUsage {
@@ -470,16 +500,15 @@ func readConnCounts() (tcp, udp int) {
 	return
 }
 
-const vpnTrafficIface = "wdtt0"
-
 func vpnTrafficTotals() (sent, recv uint64) {
-	rx, tx := readIfaceBytes(vpnTrafficIface)
-	// sent = upload клиента (rx на wg-интерфейсе), recv = download клиента (tx)
-	return rx, tx
+	wgRx, wgTx := readIfaceBytes("wdtt0")
+	rawRx, rawTx := readIfaceBytes("wdtt-raw")
+	// From the client's perspective: RX on the server is upload.
+	return wgRx + rawRx, wgTx + rawTx
 }
 
 func vpnTrafficSpeed() (up, down uint64) {
-	rx, tx := readIfaceBytes(vpnTrafficIface)
+	rx, tx := vpnTrafficTotals()
 	now := time.Now()
 	statusMu.Lock()
 	defer statusMu.Unlock()
@@ -609,4 +638,3 @@ func max(a, b int) int {
 	}
 	return b
 }
-

@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Keep control APIs private; expose selected VPN transports and authoritative DNS."""
 import json
+import os
 import runpy
 from pathlib import Path
 import subprocess
+import shlex
+import shutil
 
 
 def command(*args, check=True):
@@ -53,20 +56,36 @@ def main():
     ports=sorted({port for row in transport_ports.values() for port in row}|({53} if runtime['mrtt'].mdtt_active()[0] else set()))
     tcp=sorted({80,443}|ssh_ports()|{port for row in tcp_ports.values() for port in row}|({53} if 53 in ports else set()))
     runtime['atomic'](runtime['ROOT']/'public-tcp-ports.json',tcp_ports)
+    ufw_active = 'Status: active' in subprocess.run(
+        ['ufw', 'status'], capture_output=True, text=True, env={**os.environ, 'LC_ALL':'C'},
+    ).stdout.splitlines() if shutil.which('ufw') else False
     for binary, family, icmp in [('iptables', '-4', 'icmp'), ('ip6tables', '-6', 'ipv6-icmp')]:
-        routes = json.loads(command('ip', family, '-j', 'route', 'show', 'default'))
-        for interface in sorted({route['dev'] for route in routes if 'dev' in route}):
-            # Pass arguments directly; interface names never become shell code.
-            chain = 'WDTT_PANEL_INPUT'
-            command(binary, '-w', '3', '-N', chain, check=False)
-            content = ['*filter', ':'+chain+' - [0:0]', '-F '+chain]
-            content += [rule.replace('-p icmp ', '-p '+icmp+' ') for rule in rules(chain, interface,ports,tcp)]
-            content += ['COMMIT', '']
-            subprocess.run([binary+'-restore', '--noflush'], input='\n'.join(content), text=True, check=True)
-            # Remove our previous jump before putting the filter first.
-            while subprocess.run([binary, '-w', '3', '-C', 'INPUT', '-i', interface, '-j', chain], capture_output=True).returncode == 0:
-                command(binary, '-w', '3', '-D', 'INPUT', '-i', interface, '-j', chain)
-            command(binary, '-w', '3', '-I', 'INPUT', '1', '-i', interface, '-j', chain)
+        apply_input_filter(binary, family, icmp, ports, tcp, ufw_active)
+
+
+def apply_input_filter(binary, family, icmp, ports, tcp, ufw_active):
+    chain = 'WDTT_PANEL_INPUT'
+    base = [binary, '-w', '3']
+    if ufw_active:
+        # UFW owns the public input policy. Remove the older catch-all jump which ran before UFW.
+        for line in command(*base, '-S', 'INPUT').splitlines():
+            args = shlex.split(line)
+            if args[:2] == ['-A', 'INPUT'] and args[-2:] == ['-j', chain]:
+                command(*base, '-D', *args[1:])
+        return
+    routes = json.loads(command('ip', family, '-j', 'route', 'show', 'default'))
+    interfaces = sorted({route['dev'] for route in routes if 'dev' in route})
+    if not interfaces:
+        return
+    command(*base, '-N', chain, check=False)
+    content = ['*filter', ':'+chain+' - [0:0]', '-F '+chain]
+    content += [rule.replace('-p icmp ', '-p '+icmp+' ') for rule in rules(chain, interfaces[0], ports, tcp)]
+    content += ['COMMIT', '']
+    subprocess.run([binary+'-restore', '-w', '3', '--noflush'], input='\n'.join(content), text=True, check=True)
+    for interface in interfaces:
+        args = ['INPUT', '-i', interface, '-j', chain]
+        if subprocess.run([*base, '-C', *args], capture_output=True).returncode:
+            command(*base, '-I', 'INPUT', '1', *args[1:])
 
 
 if __name__ == '__main__':

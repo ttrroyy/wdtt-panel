@@ -88,15 +88,20 @@ func syncXrayTrafficTotals() (up, down int64) {
 	xrayTrafficMu.Lock()
 	defer xrayTrafficMu.Unlock()
 
-	if xrayHasAPISample {
+	if !xrayHasAPISample && xrayPersistedUp == 0 && xrayPersistedDown == 0 {
+		xrayPersistedUp, xrayPersistedDown = apiUp, apiDown
+		xrayTrafficDirty = apiUp > 0 || apiDown > 0
+	} else if xrayHasAPISample {
+		upDelta, downDelta := apiUp, apiDown
 		if apiUp >= xrayLastAPIUp {
-			xrayPersistedUp += apiUp - xrayLastAPIUp
-			xrayTrafficDirty = true
+			upDelta -= xrayLastAPIUp
 		}
 		if apiDown >= xrayLastAPIDown {
-			xrayPersistedDown += apiDown - xrayLastAPIDown
-			xrayTrafficDirty = true
+			downDelta -= xrayLastAPIDown
 		}
+		xrayPersistedUp += upDelta
+		xrayPersistedDown += downDelta
+		xrayTrafficDirty = xrayTrafficDirty || upDelta > 0 || downDelta > 0
 	}
 	xrayLastAPIUp, xrayLastAPIDown = apiUp, apiDown
 	xrayHasAPISample = true
@@ -104,14 +109,19 @@ func syncXrayTrafficTotals() (up, down int64) {
 	return xrayPersistedUp, xrayPersistedDown
 }
 
-func combinedTrafficTotals(db *PasswordsDB) (sent, recv uint64) {
-	var wdttUp, wdttDown int64
-	if db != nil {
-		wdttUp, wdttDown = passwordsTrafficTotals(db)
-	} else {
-		s, r := vpnTrafficTotals()
-		wdttUp, wdttDown = int64(s), int64(r)
+func dashboardVPNTraffic(db *PasswordsDB) (sent, recv uint64) {
+	if db == nil {
+		return vpnTrafficTotals()
 	}
-	xrayUp, xrayDown := syncXrayTrafficTotals()
-	return uint64(wdttUp + xrayUp), uint64(wdttDown + xrayDown)
+	up, down := passwordsTrafficTotals(db)
+	bundles := readProtocolSubscriptions(readLocalProtocolSubscriptions())
+	for _, entry := range db.Passwords {
+		if entry == nil {
+			continue
+		}
+		bundle := bundles[entry.SubID]
+		up += bundle.UpBytes
+		down += bundle.DownBytes
+	}
+	return uint64(up), uint64(down)
 }
