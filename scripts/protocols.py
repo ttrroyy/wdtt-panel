@@ -494,7 +494,8 @@ def display_users(name):
         if name=='qwdtt':
             row['link']='qwdtt://config?'+urllib.parse.urlencode({'name':row['name'],'peer':f'{cfg["host"]}:{port}','pass':password,
                                                               'hashes':row.get('vk_hash',''),'workers':9,'port':cfg['client_port'],
-                                                              'raw':row.get('raw_port') or cfg['raw_port'],'direct':row.get('direct_port') or cfg['direct_port'],
+                                                              **({'raw':row.get('raw_port') or cfg['raw_port']} if cfg['raw_enabled'] else {}),
+                                                              **({'direct':row.get('direct_port') or cfg['direct_port']} if cfg['direct_enabled'] else {}),
                                                               **({'dk':row['diag_key']} if row.get('diag_key') else {})})
         elif name=='wdtt-plus':
             row['link']=f'wdtt://{cfg["host"]}:{port}:{cfg["wg_port"]}:{cfg["client_port"]}:{password}:{row.get("vk_hash","")}'
@@ -971,6 +972,8 @@ def sync_subscription_bundles(rows_by_profile, refreshed_profiles):
                     enabled_user(name,password,allowed);row['enabled']=allowed
                 if allowed and active_profiles.get(name):
                     connection = {'protocol':name,'title':spec(name)['name'],'link':row['link'],'wg_config':row.get('wg_config','')}
+                    if name in ('mrtt','qwdtt'):
+                        connection['device_ids'] = row.get('device_ids') or []
                     if name in refreshed_profiles and (name.startswith('csqtt') or name == 'mrtt'):
                         sessions = row.get('active_sessions', row.get('streams'))
                         if type(sessions) is int and sessions >= 0:

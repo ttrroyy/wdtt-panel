@@ -194,6 +194,8 @@ func (a *App) handleUsersList(w http.ResponseWriter, r *http.Request) {
 		bundle := bundles[id]
 		bundle.Connections = bundle.selectedConnections(protocols)
 		u["connections"] = bundle.Connections
+		nativeDevices, _ := u["device_ids"].([]string)
+		u["devices_bound"] = len(bundle.boundDevices(nativeDevices))
 		if sessions, observed := bundle.liveSessions(now); observed {
 			u["protocol_sessions"] = sessions
 			if active, _ := u["active"].(bool); active && sessions > 0 {

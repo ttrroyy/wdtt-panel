@@ -11,12 +11,25 @@ import (
 )
 
 type protocolSubscriptionConnection struct {
-	Protocol       string `json:"protocol"`
-	Title          string `json:"title"`
-	Link           string `json:"link"`
-	WGConfig       string `json:"wg_config"`
-	ActiveSessions *int   `json:"active_sessions,omitempty"`
-	ObservedAt     int64  `json:"observed_at,omitempty"`
+	Protocol       string   `json:"protocol"`
+	Title          string   `json:"title"`
+	Link           string   `json:"link"`
+	WGConfig       string   `json:"wg_config"`
+	ActiveSessions *int     `json:"active_sessions,omitempty"`
+	ObservedAt     int64    `json:"observed_at,omitempty"`
+	DeviceIDs      []string `json:"device_ids,omitempty"`
+}
+
+func (value protocolSubscription) boundDevices(native []string) []string {
+	ids := append([]string{}, native...)
+	for _, connection := range value.Connections {
+		for _, id := range connection.DeviceIDs {
+			if id != "" && !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids
 }
 
 func (value protocolSubscription) liveSessions(now time.Time) (int, bool) {

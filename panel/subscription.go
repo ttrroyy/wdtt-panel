@@ -286,6 +286,11 @@ func (a *App) handleSubscription(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	subID := strings.Trim(strings.TrimPrefix(r.URL.Path, path), "/")
+	subID, profileType, _ := strings.Cut(subID, "/")
+	if profileType != "" && profileType != "mrtt" && profileType != "qwdtt" {
+		http.NotFound(w, r)
+		return
+	}
 	if subID == "" || strings.Contains(subID, "/") {
 		http.NotFound(w, r)
 		return
@@ -314,17 +319,20 @@ func (a *App) handleSubscription(w http.ResponseWriter, r *http.Request) {
 	info.Entry.UpBytes += bundle.UpBytes
 	info.Entry.DownBytes += bundle.DownBytes
 	bundleLinks, bundleTitles := []string{}, []string{}
-	if link != "" {
+	if link != "" && profileType == "" {
 		bundleLinks = append(bundleLinks, link)
 		bundleTitles = append(bundleTitles, "WDTT")
 	}
 	for _, connection := range connections {
+		if profileType != "" && !strings.HasPrefix(connection.Link, profileType+"://") {
+			continue
+		}
 		bundleLinks = append(bundleLinks, connection.Link)
 		bundleTitles = append(bundleTitles, connection.Title)
 	}
 	w.Header().Add("Vary", "Accept")
 	w.Header().Add("Vary", "User-Agent")
-	if subscriptionWantsHTML(r) {
+	if profileType == "" && subscriptionWantsHTML(r) {
 		if len(connections) == 0 && link != "" {
 			if links, titles, err := buildAllSubscriptionLinks(linkHost, info.Password, info.Email, a.cfg.SubTitle, info.Entry, inbound, subURL); err == nil && len(links) > 0 {
 				bundleLinks, bundleTitles = links, titles
@@ -348,7 +356,8 @@ func (a *App) handleSubscription(w http.ResponseWriter, r *http.Request) {
 		info.Entry.UpBytes, info.Entry.DownBytes, info.Entry.TotalBytes, expireSec)
 
 	a.applySubHeaders(w, header)
-	if strings.HasPrefix(strings.ToLower(r.UserAgent()), "qwdtt-subscription/") && r.URL.Query().Get("format") == "" {
+	if profileType == "qwdtt" || (profileType == "" &&
+		strings.HasPrefix(strings.ToLower(r.UserAgent()), "qwdtt-subscription/") && r.URL.Query().Get("format") == "") {
 		profiles := qwdttSubscriptionProfiles(connections)
 		if len(profiles) == 0 {
 			http.Error(w, "qWDTT profiles unavailable", http.StatusServiceUnavailable)
@@ -395,9 +404,18 @@ func qwdttSubscriptionProfiles(connections []protocolSubscriptionConnection) []m
 		profiles = append(profiles, map[string]any{
 			"protocol": "qwdtt", "name": q.Get("name"), "peer": q.Get("peer"), "password": q.Get("pass"),
 			"hashes": q.Get("hashes"), "workers": workers, "port": port, "diagKey": q.Get("dk"),
+			"rawPort": subscriptionPort(q.Get("raw")), "directPort": subscriptionPort(q.Get("direct")),
 		})
 	}
 	return profiles
+}
+
+func subscriptionPort(value string) int {
+	port, _ := strconv.Atoi(value)
+	if port < 1 || port > 65535 {
+		return 0
+	}
+	return port
 }
 
 func (a *App) applySubHeaders(w http.ResponseWriter, userInfoHeader string) {
