@@ -177,55 +177,33 @@ class InstallerCommandLine(unittest.TestCase):
     def test_bad_usage_prints_help(self):
         self.assertIn('[[ $# -le 1 ]] || { echo "$USAGE" >&2; exit 1; }', self.text)
 
-    def test_low_memory_swap_cleanup_after_install_error(self):
-        setup = self.text[self.text.index('cleanup_build_swap()'):self.text.index('if (( ! CHECK_ONLY )); then setup_build_memory')]
-        setup = setup.replace('/var/cache/wdtt-build', '"$SWAP_TEST_DIR"')
-        for can_enable in (True, False):
-            with self.subTest(can_enable=can_enable), tempfile.TemporaryDirectory() as root:
-                shell = '''
-set -euo pipefail
-awk() { echo "1048576 0"; }
-dd() { :; }
-mkswap() { :; }
-swapon() { printf 'on\\n' >> "$SWAP_TEST_DIR/events"; [[ "$CAN_ENABLE" == yes ]]; }
-swapoff() { printf 'off\\n' >> "$SWAP_TEST_DIR/events"; }
-step() { :; }
-''' + setup + '''
-setup_build_memory
-[[ "$GOFLAGS" == *-p=1 && "$CARGO_BUILD_JOBS" == 1 ]]
-[[ -f "$BUILD_SWAP" ]]
-exit 19
-'''
-                env = dict(os.environ, SWAP_TEST_DIR=root, CAN_ENABLE='yes' if can_enable else 'no')
-                out = subprocess.run(['bash', '-c', shell], env=env, capture_output=True, text=True)
-                self.assertEqual(out.returncode, 19, out.stderr)
-                self.assertEqual(Path(root, 'events').read_text().splitlines(), ['on', 'off'] if can_enable else ['on'])
-                self.assertFalse(list(Path(root).glob('install-swap.*')))
-
-
-if __name__ == '__main__': unittest.main()
-
-
 class LowMemoryBuild(unittest.TestCase):
     """A 1 GB VPS lost the Go compiler to the OOM killer (modernc.org/sqlite): one package at a time and a temporary swap file."""
     def run_block(self, mem_kb, swapon_ok):
         text = INSTALLER.read_text(encoding='utf-8')
-        start = text.index('BUILD_SWAP=\n')
-        block = text[start:text.index('install -d -m 700 /etc/wdtt /etc/wdtt/protocols', start)]
+        start = text.index('cleanup_build_swap()')
+        block = text[start:text.index('if (( ! CHECK_ONLY )); then setup_build_memory', start)]
         with tempfile.TemporaryDirectory() as root:
             Path(root, 'meminfo').write_text(f'MemTotal: {mem_kb} kB\nSwapTotal: 0 kB\n')
             code = block.replace('/proc/meminfo', root+'/meminfo').replace('/var/cache/wdtt-build', root+'/cache')
-            stubs = 'dd(){ touch "${2#of=}"; }; mkswap(){ :; }; swapoff(){ :; }; swapon(){ return %d; }\n' % (0 if swapon_ok else 1)
-            out = subprocess.run(['bash', '-c', 'set -eu\n'+stubs+code+'echo "${GOFLAGS-}|$BUILD_SWAP"; test -z "$BUILD_SWAP" || test -f "$BUILD_SWAP"'],
-                                 capture_output=True, text=True, check=True).stdout.strip()
-            left = Path(root, 'cache', 'swapfile').exists()
-            return out.replace(root, ''), left
+            stubs = 'dd(){ :; }; mkswap(){ :; }; step(){ :; }; swapoff(){ echo off; }; swapon(){ return %d; }\n' % (0 if swapon_ok else 1)
+            script = 'setup_build_memory\n[[ -z "${BUILD_SWAP:-}" || -f "$BUILD_SWAP" ]]\nprintf "%s|%s\\n" "${GOFLAGS-}" "${BUILD_SWAP:+active}"\nexit 19'
+            env = dict(os.environ)
+            env.pop('GOFLAGS', None)
+            out = subprocess.run(['bash', '-c', 'set -eu\n'+stubs+code+script],
+                                 capture_output=True, text=True, env=env)
+            self.assertEqual(out.returncode, 19, out.stderr)
+            self.assertFalse(list(Path(root, 'cache').glob('install-swap.*')))
+            return out.stdout.splitlines()
 
     def test_small_vps_builds_serially_with_swap_removed_on_exit(self):
-        self.assertEqual(self.run_block(1000000, True), ('-p=1|/cache/swapfile', False))
+        self.assertEqual(self.run_block(1000000, True), ['-p=1|active', 'off'])
 
     def test_container_without_swapon_builds_without_swap(self):
-        self.assertEqual(self.run_block(1000000, False), ('-p=1|', False))
+        self.assertEqual(self.run_block(1000000, False), ['-p=1|'])
 
     def test_big_vps_is_untouched(self):
-        self.assertEqual(self.run_block(8000000, True), ('|', False))
+        self.assertEqual(self.run_block(8000000, True), ['|'])
+
+
+if __name__ == '__main__': unittest.main()

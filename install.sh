@@ -39,6 +39,7 @@ case "$REQUESTED_ROLE" in panel|node|combined) ;; *) echo "$USAGE" >&2; exit 1;;
 [[ $# -le 1 ]] || { echo "$USAGE" >&2; exit 1; }
 
 cleanup_build_swap() {
+    if [[ -z "${BUILD_SWAP:-}" ]]; then return; fi
     if (( BUILD_SWAP_ACTIVE )) && ! swapoff "$BUILD_SWAP"; then
         printf 'Не удалось отключить используемый файл подкачки %s.\n' "$BUILD_SWAP" >&2
         return
@@ -66,6 +67,8 @@ setup_build_memory() {
             step 'Временная подкачка 2 ГиБ включена'
             return
         fi
+        cleanup_build_swap
+        BUILD_SWAP=
     fi
     printf 'Временная подкачка недоступна. Сборка продолжится с одним заданием.\n' >&2
 }
