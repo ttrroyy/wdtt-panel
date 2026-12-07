@@ -7,6 +7,14 @@ from unittest.mock import patch
 import fleet
 
 class FleetTests(unittest.TestCase):
+    def test_rename_keeps_node_identity_and_private_fields(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(fleet,'ROOT',Path(folder)), patch.object(fleet,'ensure_local'):
+            node=dict(id='n-one',name='Before',address='192.0.2.1',api_key='private')
+            fleet.atomic(fleet.ROOT/'state.json',{'nodes':[node]})
+            public=fleet.api({'op':'rename','node_id':'n-one','name':'  After  '})
+            self.assertEqual(public,dict(id='n-one',name='After',address=node['address']))
+            self.assertEqual(fleet.state()['nodes'],[dict(node,name='After')])
+
     def test_pairing_preserves_existing_node_users_and_adds_owner_membership(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)

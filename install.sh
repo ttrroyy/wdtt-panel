@@ -37,6 +37,40 @@ if [[ "${1:-}" == check ]]; then CHECK_ONLY=1; shift; fi
 REQUESTED_ROLE=${1:-combined}
 case "$REQUESTED_ROLE" in panel|node|combined) ;; *) echo "$USAGE" >&2; exit 1;; esac
 [[ $# -le 1 ]] || { echo "$USAGE" >&2; exit 1; }
+
+cleanup_build_swap() {
+    if (( BUILD_SWAP_ACTIVE )) && ! swapoff "$BUILD_SWAP"; then
+        printf 'Не удалось отключить используемый файл подкачки %s.\n' "$BUILD_SWAP" >&2
+        return
+    fi
+    rm -f -- "$BUILD_SWAP"
+}
+
+setup_build_memory() {
+    local ram swap
+    read -r ram swap < <(awk '/^MemTotal:/{ram=$2} /^SwapTotal:/{swap=$2} END{print ram,swap}' /proc/meminfo)
+    if (( ram >= 2500000 )); then return; fi
+    export GOFLAGS="${GOFLAGS:+$GOFLAGS }-p=1" GOGC=50 GOMAXPROCS="${GOMAXPROCS:-2}" CARGO_BUILD_JOBS=1
+    if (( ram + swap >= 3000000 )); then return; fi
+    BUILD_SWAP_ACTIVE=0
+    if install -d -m 700 /var/cache/wdtt-build &&
+       BUILD_SWAP=$(mktemp /var/cache/wdtt-build/install-swap.XXXXXX); then
+        trap cleanup_build_swap EXIT
+        trap 'exit 130' INT
+        trap 'exit 143' TERM
+        trap 'exit 129' HUP
+        # A swap file must have real blocks on disk.
+        if dd if=/dev/zero of="$BUILD_SWAP" bs=1M count=2048 status=none &&
+           mkswap "$BUILD_SWAP" >/dev/null && swapon "$BUILD_SWAP"; then
+            BUILD_SWAP_ACTIVE=1
+            step 'Временная подкачка 2 ГиБ включена'
+            return
+        fi
+    fi
+    printf 'Временная подкачка недоступна. Сборка продолжится с одним заданием.\n' >&2
+}
+
+if (( ! CHECK_ONLY )); then setup_build_memory; fi
 if ! command -v python3 >/dev/null || ! command -v curl >/dev/null || ! command -v ss >/dev/null; then
     apt-get update -qq
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 curl ca-certificates iproute2
@@ -99,27 +133,6 @@ fi
 export PATH="$WDTT_GO_DIR/bin:/root/.cargo/bin:$PATH"
 export GOPATH=${GOPATH:-/var/cache/wdtt-build/go} GOCACHE=${GOCACHE:-/var/cache/wdtt-build/go-build}
 export CARGO_HOME=${CARGO_HOME:-/root/.cargo} RUSTUP_HOME=${RUSTUP_HOME:-/root/.rustup}
-# On a 1 GB VPS the compiler is killed by the OOM killer on modernc.org/sqlite: build one package
-# at a time, collect garbage sooner and add a temporary swap file while building.
-BUILD_SWAP=
-if (( $(awk '/^MemTotal:/{print $2}' /proc/meminfo) < 2500000 )); then
-    export GOFLAGS="${GOFLAGS:+$GOFLAGS }-p=1" GOGC=50
-    if (( $(awk '/^(MemTotal|SwapTotal):/{s+=$2} END{print s}' /proc/meminfo) < 3000000 )); then
-        BUILD_SWAP=/var/cache/wdtt-build/swapfile
-        install -d /var/cache/wdtt-build
-        swapoff "$BUILD_SWAP" 2>/dev/null || true
-        rm -f -- "$BUILD_SWAP"
-        # dd, not fallocate: swapon refuses preallocated files on some file systems.
-        if dd if=/dev/zero of="$BUILD_SWAP" bs=1M count=2048 status=none 2>/dev/null &&
-            chmod 600 "$BUILD_SWAP" && mkswap "$BUILD_SWAP" >/dev/null && swapon "$BUILD_SWAP" 2>/dev/null; then
-            trap 'swapoff "$BUILD_SWAP" 2>/dev/null || true; rm -f -- "$BUILD_SWAP"' EXIT
-        else
-            # Containers (OpenVZ, LXC) do not allow swapon: build without it.
-            rm -f -- "$BUILD_SWAP"
-            BUILD_SWAP=
-        fi
-    fi
-fi
 install -d -m 700 /etc/wdtt /etc/wdtt/protocols
 install -d /usr/local/lib/wdtt /usr/local/lib/wdtt/protocols
 printf '%s\n' "$INSTALL_ROLE" >/etc/wdtt/role

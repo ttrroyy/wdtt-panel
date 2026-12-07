@@ -166,14 +166,13 @@ def server_access(provider):
     return json.dumps(access, separators=(',', ':'))
 
 
-def user_accounts(sub_id):
+def user_accounts(sub_id, settings):
     """Accounts the panel assigned to this subscription: provider -> lab ID."""
-    entry = lab().get('users', {}).get(sub_id, {})
+    entry = settings.get('users', {}).get(sub_id, {})
     return {provider: entry[provider] for provider in ('vk', 'max') if ACCOUNT_ID.fullmatch(str(entry.get(provider, '')))}
 
 
-def link_provider(accounts):
-    preferred = lab().get('provider', '')
+def link_provider(accounts, preferred):
     if preferred in accounts:
         return preferred
     return next((provider for provider in ('vk', 'max') if provider in accounts), '')
@@ -185,14 +184,19 @@ def links(rows, owners):
     port = R['spec']('mrtt')['port']
     cache_path = folder()/'links.json'
     cache = json.loads(cache_path.read_text()) if cache_path.exists() else {}
+    settings = lab()
+    access = {}
     wanted = {}
     for row in rows:
-        accounts = user_accounts(owners.get(row['password'], ''))
+        accounts = user_accounts(owners.get(row['password'], ''), settings)
         fields = {'v': '2', 'name': row['name'][:100], 'host': cfg['host'], 'peer': str(port), 'password': row['password'],
                   'client': str(cfg['client_port']), 'workers': '9'}
         if row.get('diag_key'):
             fields['dk'] = row['diag_key']
-        fields['sa'] = server_access(link_provider(accounts))
+        provider = link_provider(accounts, settings.get('provider', ''))
+        if provider not in access:
+            access[provider] = server_access(provider)
+        fields['sa'] = access[provider]
         key = hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
         row['_link_key'] = key
         if key not in cache:
@@ -201,8 +205,9 @@ def links(rows, owners):
         output = R['run']('/usr/local/bin/wdtt-app', 'mrtt-link', input=json.dumps(wanted))
         cache.update(json.loads(output))
     live = {row['_link_key'] for row in rows}
-    cache = {key: value for key, value in cache.items() if key in live}
-    R['atomic'](cache_path, cache)
+    if wanted or cache.keys() != live:
+        cache = {key: value for key, value in cache.items() if key in live}
+        R['atomic'](cache_path, cache)
     for row in rows:
         row['link'] = cache[row.pop('_link_key')]
 
@@ -260,7 +265,8 @@ def sync_grants(bundles, rows):
         return
     cfg = R['protocol_config']('mrtt')
     peer = cfg['host']+':'+str(R['spec']('mrtt')['port'])
-    known = lab().get('accounts', {})
+    settings = lab()
+    known = settings.get('accounts', {})
     issued_path = folder()/'grants.json'
     issued = json.loads(issued_path.read_text()) if issued_path.exists() else {}
     live = {row['password'] for row in rows}
@@ -269,7 +275,7 @@ def sync_grants(bundles, rows):
         password = bundle.get('members', {}).get('mrtt')
         if not password or password not in live:
             continue
-        accounts = sorted(value for value in user_accounts(sub_id).values() if value in known)
+        accounts = sorted(value for value in user_accounts(sub_id, settings).values() if value in known)
         signature = hashlib.sha256(json.dumps([accounts, peer]).encode()).hexdigest()
         previous = issued.get(password, {})
         if previous.get('signature') == signature and (not accounts or now-previous.get('at', 0) < GRANT_REFRESH):

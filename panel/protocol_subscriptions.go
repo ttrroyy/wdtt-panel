@@ -3,6 +3,8 @@ package panel
 import (
 	"encoding/json"
 	"os"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/ildarmaga/wdtt/pkg/paneldb"
@@ -46,9 +48,12 @@ func readLocalProtocolSubscriptions() map[string]protocolSubscription {
 	return all
 }
 
-func loadProtocolSubscription(id string) (protocolSubscription, bool) {
-	value, ok := readLocalProtocolSubscriptions()[id]
-	var remoteUp, remoteDown int64
+func readProtocolSubscriptions(local map[string]protocolSubscription) map[string]protocolSubscription {
+	if local == nil {
+		local = make(map[string]protocolSubscription)
+	}
+	type traffic struct{ up, down int64 }
+	remote := make(map[string]traffic)
 	var snapshots map[string]struct {
 		Subscriptions map[string]protocolSubscription `json:"subscriptions"`
 		NativeLinks   map[string]string               `json:"native_links"`
@@ -71,36 +76,51 @@ func loadProtocolSubscription(id string) (protocolSubscription, bool) {
 			if !exists {
 				continue
 			}
-			bundle := snapshot.Subscriptions[id]
-			remoteUp += bundle.UpBytes
-			remoteDown += bundle.DownBytes
 			for _, u := range snapshot.Users.Rows {
-				if u.SubID == id {
-					remoteUp += u.Up
-					remoteDown += u.Down
-				}
+				total := remote[u.SubID]
+				remote[u.SubID] = traffic{total.up + u.Up, total.down + u.Down}
 			}
-			for _, connection := range bundle.Connections {
-				connection.Protocol = nodeID + "--" + connection.Protocol
-				if userHasProtocol(id, connection.Protocol) {
+			for id, bundle := range snapshot.Subscriptions {
+				total := remote[id]
+				remote[id] = traffic{total.up + bundle.UpBytes, total.down + bundle.DownBytes}
+				value := local[id]
+				for _, connection := range bundle.Connections {
+					connection.Protocol = nodeID + "--" + connection.Protocol
 					connection.Title = name + " · " + connection.Title
 					value.Connections = append(value.Connections, connection)
-					ok = true
 				}
+				local[id] = value
 			}
-			if link := snapshot.NativeLinks[id]; link != "" && userHasProtocol(id, nodeID+"--wdtt") {
-				value.Connections = append(value.Connections, protocolSubscriptionConnection{Protocol: nodeID + "--wdtt", Title: name + " · WDTT", Link: link})
-				ok = true
+			for id, link := range snapshot.NativeLinks {
+				if link != "" {
+					value := local[id]
+					value.Connections = append(value.Connections, protocolSubscriptionConnection{Protocol: nodeID + "--wdtt", Title: name + " · WDTT", Link: link})
+					local[id] = value
+				}
 			}
 		}
 	}
-	if remoteUp > value.RemoteUpOffset {
-		value.UpBytes += remoteUp - value.RemoteUpOffset
+	for id, total := range remote {
+		value := local[id]
+		if total.up > value.RemoteUpOffset {
+			value.UpBytes += total.up - value.RemoteUpOffset
+		}
+		if total.down > value.RemoteDownOffset {
+			value.DownBytes += total.down - value.RemoteDownOffset
+		}
+		local[id] = value
 	}
-	if remoteDown > value.RemoteDownOffset {
-		value.DownBytes += remoteDown - value.RemoteDownOffset
+	return local
+}
+
+func (value protocolSubscription) selectedConnections(protocols []string) []protocolSubscriptionConnection {
+	var connections []protocolSubscriptionConnection
+	for _, connection := range value.Connections {
+		if strings.TrimSpace(connection.Link) != "" && slices.Contains(protocols, connection.Protocol) {
+			connections = append(connections, connection)
+		}
 	}
-	return value, ok
+	return connections
 }
 
 func userHasProtocol(id, protocol string) bool {

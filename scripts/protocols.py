@@ -537,7 +537,7 @@ def create_user(name, data):
     if name=='wdtt-plus':
         row=plus('create','--days',str(days),'--label',label,'--vk-hash',vk,'--ports',f'{p["port"]},{cfg["wg_port"]},{cfg["client_port"]}')['password']
     elif name=='qwdtt':
-        row=request(name,'/admin/passwords',{'label':label,'days':days,'vk_hash':vk,'max_devices':int(data.get('max_devices',1)),
+        row=request(name,'/admin/passwords',{'label':label,'days':days,'vk_hash':vk,'max_devices':max(1,int(data.get('max_devices',1))),
                                             'ports':f'{p["port"]},{cfg["wg_port"]},{cfg["client_port"]}'})
     elif name=='mrtt':
         row=request(name,'/admin/passwords',{'label':label,'days':days,'max_devices':mrtt_devices(data.get('max_devices',1))})
@@ -600,10 +600,11 @@ def sync_freeturn():
         nsrun('freeturn','wg','set','ftwg0',*args)
 
 
-def mutate_user(name, data, delete=False):
+def mutate_user(name, data, delete=False, current=None):
     if edge.is_edge(name):return edge.mutate_user(name,data,delete)
     password=str(data.get('password',''))
-    current=next((r for r in display_users(name) if r['password']==password),None)
+    if current is None:
+        current=next((r for r in display_users(name) if r['password']==password),None)
     if current is None:
         raise ValueError('Пользователь не найден')
     if delete:
@@ -625,7 +626,7 @@ def mutate_user(name, data, delete=False):
         if not label or len(label)>128 or not 0<=days<=365:
             raise ValueError('Некорректное имя или срок')
         if name=='qwdtt':
-            payload={'password':password,'label':label,'days':days,'max_devices':int(data.get('max_devices',current.get('max_devices',1)))}
+            payload={'password':password,'label':label,'days':days,'max_devices':max(1,int(data.get('max_devices',current.get('max_devices',1))))}
             payload['vk_hash']=vk
             cfg=protocol_config(name);payload['ports']=f'{cfg["port"]},{cfg["wg_port"]},{cfg["client_port"]}'
             request(name,'/admin/passwords/update',payload)
@@ -885,12 +886,17 @@ def remote_traffic():
     return totals
 
 
-def save_bundle(sub_id,bundle):
+def save_bundles(bundles):
+    if not bundles:return
     with locked():
-        current=state();previous=current.setdefault('bundles',{}).get(sub_id,{})
-        if previous.get('reset_rev',0)>bundle.get('reset_rev',0):
-            for field in ('reset_rev','traffic_offsets','remote_traffic_offsets'):bundle[field]=previous.get(field,{})
-        current['bundles'][sub_id]=bundle;save(current)
+        current=state();stored=current.setdefault('bundles',{})
+        for sub_id,bundle in bundles.items():
+            previous=stored.get(sub_id,{})
+            if previous.get('reset_rev',0)>bundle.get('reset_rev',0):
+                for field in ('reset_rev','traffic_offsets','remote_traffic_offsets'):
+                    bundle[field]=previous[field]
+            stored[sub_id]=bundle
+        save(current)
 
 
 def sync_subscription_bundles(rows_by_profile, refreshed_profiles):
@@ -899,20 +905,48 @@ def sync_subscription_bundles(rows_by_profile, refreshed_profiles):
         active_profiles={name:present and not current.get('disabled',{}).get(name,False) for name,present in current['profiles'].items()}
     result={};aliases={};options=[];errors=[];remote=remote_traffic()
     native={master['sub_id']:master for master in native_users() if master['sub_id']}
+    rows={name:{row['password']:row for row in values} for name,values in rows_by_profile.items()}
+    remote_catalog=ROOT.parent/'fleet/inbounds.json'
+    remote_ids=json.loads(remote_catalog.read_text()) if remote_catalog.exists() else {}
+    selections={}
+    provisioned=set()
+    for sub_id,master in native.items():
+        bundle=bundles.setdefault(sub_id,{'members':{}})
+        selected=[name for name in selected_protocols(master,bundle) if name not in remote_ids]
+        selections[sub_id]=selected
+        for name in selected:
+            if name=='wdtt' or not active_profiles.get(name) or name not in refreshed_profiles:
+                continue
+            password=bundle['members'].get(name)
+            if password in rows.get(name,{}):
+                continue
+            try:
+                created=create_user(name,{'name':master['comment'] or 'Пользователь','vk_hash':master['vk_hash'],'days':0,'max_devices':master['max_devices']})
+                bundle['members'][name]=created['password']
+                bundle.get('signatures',{}).pop(name,None)
+                # Persist the credential before querying its link so retries reuse it.
+                save_bundles({sub_id:bundle})
+                provisioned.add(name)
+            except Exception as error:
+                errors.append(sub_id+'/'+name+': '+str(error))
+    for name in provisioned:
+        try:
+            rows_by_profile[name][:]=display_users(name)
+            rows[name]={row['password']:row for row in rows_by_profile[name]}
+        except Exception as error:
+            errors.append(name+': '+str(error))
     # Deleted identities lose all backend access, even when their old credentials remain on disk.
     for sub_id,bundle in list(bundles.items()):
         if sub_id in native: continue
         for name,password in bundle.get('members',{}).items():
-            row=next((x for x in rows_by_profile.get(name,[]) if x['password']==password),None)
+            row=rows.get(name,{}).get(password)
             if row and row['enabled']: enabled_user(name,password,False)
+    changed={}
     for sub_id,master in native.items():
-        bundle=bundles.setdefault(sub_id,{'members':{}})
+        bundle=bundles[sub_id]
+        dirty=bundle.get('wdtt_password')!=master['password']
         bundle['wdtt_password']=master['password']
-        selected=selected_protocols(master,bundle)
-        remote_catalog=ROOT.parent/'fleet/inbounds.json'
-        remote_ids=json.loads(remote_catalog.read_text()) if remote_catalog.exists() else {}
-        selected=[name for name in selected if name not in remote_ids]
-        if any(name not in PROFILES for name in selected): raise ValueError('Неизвестный инбаунд подписки')
+        selected=selections[sub_id]
         connections=[];up=down=0;tags=[]
         if 'wdtt' in selected: tags.append('vpn-wdtt-user-'+user_id('wdtt',master['password']))
         master_active=not master['is_deactivated'] and not (master['expires_at'] and master['expires_at']<=time.time())
@@ -920,24 +954,17 @@ def sync_subscription_bundles(rows_by_profile, refreshed_profiles):
         for name in PROFILES:
             if name=='wdtt': continue
             password=bundle['members'].get(name)
-            row=next((item for item in rows_by_profile.get(name,[]) if item['password']==password),None) if password else None
+            row=rows.get(name,{}).get(password)
             try:
-                if name in selected and active_profiles.get(name) and row is None and name in refreshed_profiles:
-                    created=create_user(name,{'name':master['comment'] or 'Пользователь','vk_hash':master['vk_hash'],'days':0,'max_devices':master['max_devices'] or 1})
-                    password=created['password'];bundle['members'][name]=password
-                    bundle.get('signatures',{}).pop(name,None)
-                    # Save immediately: a failed following backend must not duplicate this credential.
-                    save_bundle(sub_id,bundle)
-                    row=next(x for x in display_users(name) if x['password']==password)
-                    rows_by_profile.setdefault(name,[]).append(row)
                 if row is None: continue
                 if name in selected: tags.append('vpn-'+name+'-user-'+user_id(name,password))
                 if active_profiles.get(name) and signature!=bundle.get('signatures',{}).get(name):
                     days=min(365,max(1,int((master['expires_at']-time.time())/86400)+1)) if master['expires_at'] else 0
                     # Identity controls expiry and quota across all of its member protocols.
                     speeds=[v*8 for v in (master['max_down_mbps'],master['max_up_mbps']) if v>0]
-                    mutate_user(name,{'password':password,'name':master['comment'] or 'Пользователь','vk_hash':master['vk_hash'],'days':days,'max_devices':master['max_devices'] or 1,'total_bytes':0,'max_mbps':min(speeds) if speeds else 0})
+                    mutate_user(name,{'password':password,'name':master['comment'] or 'Пользователь','vk_hash':master['vk_hash'],'days':days,'max_devices':master['max_devices'],'total_bytes':0,'max_mbps':min(speeds) if speeds else 0},current=row)
                     bundle.setdefault('signatures',{})[name]=signature
+                    dirty=True
                 up+=row.get('up_bytes',0);down+=row.get('down_bytes',0)
                 allowed=master_active and name in selected
                 if active_profiles.get(name) and row['enabled']!=allowed:
@@ -964,10 +991,11 @@ def sync_subscription_bundles(rows_by_profile, refreshed_profiles):
             for name,password in bundle['members'].items():
                 if active_profiles.get(name): enabled_user(name,password,False)
             connections=[]
-        save_bundle(sub_id,bundle)
+        if dirty:changed[sub_id]=bundle
         tag='vpn-user-'+sub_id;aliases[tag]=tags
         options.append({'tag':tag,'label':master['comment'] or 'Пользователь'})
         result[sub_id]={'connections':connections,'up_bytes':up,'down_bytes':down,'raw_up_bytes':raw_up,'raw_down_bytes':raw_down,'remote_up_offset':remote_offsets.get('up_bytes',0),'remote_down_offset':remote_offsets.get('down_bytes',0)}
+    save_bundles(changed)
     atomic(ROOT.parent/'protocol-subscriptions.json',result)
     atomic(ROOT/'user-route-aliases.json',aliases)
     return options,errors

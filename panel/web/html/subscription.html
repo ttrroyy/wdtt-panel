@@ -1,7 +1,4 @@
 {{ template "page/head_start" .}}
-<script src="{{ .base_path }}assets/vue/vue.min.js?{{ .cur_ver }}"></script>
-<script src="{{ .base_path }}assets/ant-design-vue/antd.min.js"></script>
-<script src="{{ .base_path }}assets/js/util/index.js?{{ .cur_ver }}"></script>
 <style>
     .subscription-page .subscription-link-box {
         cursor: pointer;
@@ -159,6 +156,9 @@
                         </a-form-item>
                     </a-form>
 
+                    {{ if not .result }}
+                    <a-alert type="info" show-icon message="Конфиги пока недоступны" description="Убедитесь, что к подписке привязан активный инбаунд. Для новой подписки дождитесь выдачи конфигов."></a-alert>
+                    {{ end }}
                     <br />
                     <div v-for="(link, idx) in links" :key="link"
                         style="position: relative; margin-bottom: 20px; text-align: center;">
@@ -197,7 +197,8 @@
 <textarea id="subscription-link-titles" style="display:none">{{ range .linkTitles }}{{ . }}
 {{ end }}</textarea>
 
-{{template "component/aThemeSwitch" .}}
+{{ template "page/body_scripts" . }}
+{{ template "component/aThemeSwitch" . }}
 <script src="{{ .base_path }}assets/qrcode/qrious2.min.js?{{ .cur_ver }}"></script>
 <script src="{{ .base_path }}assets/js/subscription.js?{{ .cur_ver }}"></script>
 

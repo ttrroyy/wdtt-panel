@@ -304,6 +304,17 @@ def adopt_users(node,snapshot):
 def api(payload):
     ensure_local();op=payload.get('op','list')
     if op=='add':return add_node(payload)
+    if op=='rename':
+        name=payload.get('name')
+        if not isinstance(name,str) or not 1<=len(name.strip())<=128 or any(c in name for c in '\r\n\x00'):
+            raise ValueError('Укажите название ноды (от 1 до 128 символов)')
+        with locked():
+            s=state()
+            node=next((n for n in s['nodes'] if n['id']==payload.get('node_id')),None)
+            if not node:raise ValueError('Нода не найдена')
+            node['name']=name.strip()
+            atomic(ROOT/'state.json',s)
+        return public_node(node)
     s=state()
     if op=='list':
         sources=[]

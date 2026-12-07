@@ -502,16 +502,26 @@ func createUser(password string, entry *PasswordEntry) (string, error) {
 	return password, nil
 }
 
-func addUserPasswords(count int) ([]string, error) {
-	created := make([]string, 0, count)
-	for i := 0; i < count; i++ {
-		pw, err := createUser("", &PasswordEntry{ExpiresAt: 0})
-		if err != nil {
-			return created, err
-		}
-		created = append(created, pw)
+func addUserPasswords(count int, selected *[]string) ([]string, error) {
+	maxUsers := inboundMaxUsers()
+	if count < 1 || count > maxUsers {
+		return nil, fmt.Errorf("количество паролей должно быть от 1 до %d", maxUsers)
 	}
-	return created, nil
+	inbounds := []string{"wdtt"}
+	if selected != nil {
+		inbounds = append([]string{}, (*selected)...)
+	}
+	users := make([]userTransfer, count)
+	passwords := make([]string, count)
+	for i := range users {
+		passwords[i] = genPassword()
+		users[i] = userTransfer{Password: passwords[i], Inbounds: inbounds}
+	}
+	if _, _, err := importUsers(users, maxUsers, false); err != nil {
+		return nil, err
+	}
+	applyWdttConfigChange()
+	return passwords, nil
 }
 
 func updateUser(oldPassword, newPassword string, req userAPIReq, manageDevices bool) error {

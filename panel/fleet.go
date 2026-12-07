@@ -107,7 +107,7 @@ func (a *App) handleNodes(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, "Некорректный запрос", 400)
 			return
 		}
-		if op, _ := request["op"].(string); op != "add" && op != "delete" {
+		if op, _ := request["op"].(string); op != "add" && op != "delete" && op != "rename" {
 			jsonError(w, "Неизвестная операция", 400)
 			return
 		}

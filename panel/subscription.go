@@ -10,7 +10,10 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -222,8 +225,9 @@ func (a *App) startSubscriptionServer() {
 
 func (a *App) runSubscriptionServer(ctx context.Context, cfg *PanelConfig) {
 	mux := http.NewServeMux()
-	mux.Handle("/assets/", http.StripPrefix("/assets/", withCacheControl(assetsHandler(), "max-age=31536000, public")))
 	path := normalizeSubPath(cfg.SubPath)
+	assets := path + "assets/"
+	mux.Handle(assets, http.StripPrefix(assets, withCacheControl(assetsHandler(), "max-age=31536000, public")))
 	mux.HandleFunc(path, a.handleSubscription)
 	mux.HandleFunc(strings.TrimSuffix(path, "/"), func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, path, http.StatusMovedPermanently)
@@ -292,32 +296,42 @@ func (a *App) handleSubscription(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "subscription not found", http.StatusNotFound)
 		return
 	}
+	protocols, err := paneldb.UserProtocols(panelDB, subID)
+	if err != nil {
+		http.Error(w, "subscription unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	inbound, _ := loadWdttInbound()
 	linkHost := a.resolveLinkHost(inbound)
 	subURL := a.buildSubURL(info.Entry.SubID)
 	link := ""
-	if inbound.Enable && userHasProtocol(subID, "wdtt") {
+	if inbound.Enable && slices.Contains(protocols, "wdtt") {
 		link, err = buildWdttShareLink(linkHost, info.Password, info.Email, a.cfg.SubTitle, "", info.Entry.VkHash, info.Entry, inbound, subURL)
 	}
 	expireSec := int64(0)
-	bundle, bundled := loadProtocolSubscription(subID)
-	if bundled {
-		info.Entry.UpBytes += bundle.UpBytes
-		info.Entry.DownBytes += bundle.DownBytes
-	}
+	bundle := readProtocolSubscriptions(readLocalProtocolSubscriptions())[subID]
+	connections := bundle.selectedConnections(protocols)
+	info.Entry.UpBytes += bundle.UpBytes
+	info.Entry.DownBytes += bundle.DownBytes
 	bundleLinks, bundleTitles := []string{}, []string{}
 	if link != "" {
 		bundleLinks = append(bundleLinks, link)
 		bundleTitles = append(bundleTitles, "WDTT")
 	}
-	if bundled {
-		for _, connection := range bundle.Connections {
-			if strings.TrimSpace(connection.Link) == "" || !userHasProtocol(subID, connection.Protocol) {
-				continue
+	for _, connection := range connections {
+		bundleLinks = append(bundleLinks, connection.Link)
+		bundleTitles = append(bundleTitles, connection.Title)
+	}
+	w.Header().Add("Vary", "Accept")
+	w.Header().Add("Vary", "User-Agent")
+	if subscriptionWantsHTML(r) {
+		if len(connections) == 0 && link != "" {
+			if links, titles, err := buildAllSubscriptionLinks(linkHost, info.Password, info.Email, a.cfg.SubTitle, info.Entry, inbound, subURL); err == nil && len(links) > 0 {
+				bundleLinks, bundleTitles = links, titles
 			}
-			bundleLinks = append(bundleLinks, connection.Link)
-			bundleTitles = append(bundleTitles, connection.Title)
 		}
+		a.serveSubInfoPage(w, r, subID, info, bundleLinks, bundleTitles, connections)
+		return
 	}
 	if len(bundleLinks) == 0 {
 		if err != nil {
@@ -333,18 +347,19 @@ func (a *App) handleSubscription(w http.ResponseWriter, r *http.Request) {
 	header := fmt.Sprintf("upload=%d; download=%d; total=%d; expire=%d",
 		info.Entry.UpBytes, info.Entry.DownBytes, info.Entry.TotalBytes, expireSec)
 
-	if subscriptionWantsHTML(r) {
-		pageLinks, linkTitles := bundleLinks, bundleTitles
-		if !bundled && link != "" {
-			if links, titles, err := buildAllSubscriptionLinks(linkHost, info.Password, info.Email, a.cfg.SubTitle, info.Entry, inbound, subURL); err == nil && len(links) > 0 {
-				pageLinks, linkTitles = links, titles
-			}
+	a.applySubHeaders(w, header)
+	if strings.HasPrefix(strings.ToLower(r.UserAgent()), "qwdtt-subscription/") && r.URL.Query().Get("format") == "" {
+		profiles := qwdttSubscriptionProfiles(connections)
+		if len(profiles) == 0 {
+			http.Error(w, "qWDTT profiles unavailable", http.StatusServiceUnavailable)
+			return
 		}
-		a.serveSubInfoPage(w, r, subID, info, pageLinks, linkTitles)
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodHead {
+			_ = json.NewEncoder(w).Encode(map[string]any{"subscriptionName": a.cfg.SubTitle, "profiles": profiles})
+		}
 		return
 	}
-
-	a.applySubHeaders(w, header)
 
 	body := strings.Join(bundleLinks, "\n")
 	if subscriptionUsesBase64(r.URL.Query().Get("format"), a.cfg.SubEncrypt) {
@@ -355,6 +370,34 @@ func (a *App) handleSubscription(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _ = w.Write([]byte(body))
+}
+
+// qWDTT's importer accepts a JSON array of profile objects, but only one URI in text responses.
+func qwdttSubscriptionProfiles(connections []protocolSubscriptionConnection) []map[string]any {
+	var profiles []map[string]any
+	for _, connection := range connections {
+		u, err := url.Parse(connection.Link)
+		if err != nil || u.Scheme != "qwdtt" || u.Host != "config" {
+			continue
+		}
+		q := u.Query()
+		if q.Get("peer") == "" || q.Get("pass") == "" {
+			continue
+		}
+		workers, _ := strconv.Atoi(q.Get("workers"))
+		if workers < 1 {
+			workers = 9
+		}
+		port, _ := strconv.Atoi(q.Get("port"))
+		if port < 1 || port > 65535 {
+			port = 9000
+		}
+		profiles = append(profiles, map[string]any{
+			"protocol": "qwdtt", "name": q.Get("name"), "peer": q.Get("peer"), "password": q.Get("pass"),
+			"hashes": q.Get("hashes"), "workers": workers, "port": port, "diagKey": q.Get("dk"),
+		})
+	}
+	return profiles
 }
 
 func (a *App) applySubHeaders(w http.ResponseWriter, userInfoHeader string) {
@@ -377,7 +420,7 @@ func (a *App) applySubHeaders(w http.ResponseWriter, userInfoHeader string) {
 	w.Header().Set("Content-Disposition", "attachment; filename=wdtt")
 }
 
-func (a *App) serveSubInfoPage(w http.ResponseWriter, r *http.Request, subID string, info *subUserInfo, links, linkTitles []string) {
+func (a *App) serveSubInfoPage(w http.ResponseWriter, r *http.Request, subID string, info *subUserInfo, links, linkTitles []string, connections []protocolSubscriptionConnection) {
 	if htmlTemplates == nil {
 		http.Error(w, "templates not loaded", http.StatusInternalServerError)
 		return
@@ -413,7 +456,7 @@ func (a *App) serveSubInfoPage(w http.ResponseWriter, r *http.Request, subID str
 	data := pageData{
 		"title":        "subscription.title",
 		"host":         host,
-		"base_path":    "/",
+		"base_path":    normalizeSubPath(a.cfg.SubPath),
 		"cur_ver":      panelVersion,
 		"assets_ver":   assetsVer,
 		"sId":          subID,
@@ -434,18 +477,13 @@ func (a *App) serveSubInfoPage(w http.ResponseWriter, r *http.Request, subID str
 		"result":       links,
 		"linkTitles":   linkTitles,
 	}
-	if _, err := os.Stat("/etc/wdtt/nginx-managed"); err == nil {
-		data["base_path"] = normalizeSubPath(a.cfg.SubPath)
-	}
-	if bundle, ok := loadProtocolSubscription(subID); ok {
-		var configs []string
-		for _, connection := range bundle.Connections {
-			if connection.WGConfig != "" {
-				configs = append(configs, connection.WGConfig)
-			}
+	var configs []string
+	for _, connection := range connections {
+		if connection.WGConfig != "" {
+			configs = append(configs, connection.WGConfig)
 		}
-		data["protocolConfigs"] = configs
 	}
+	data["protocolConfigs"] = configs
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := htmlTemplates.ExecuteTemplate(w, "subscription.html", data); err != nil {
 		http.Error(w, "template error", http.StatusInternalServerError)

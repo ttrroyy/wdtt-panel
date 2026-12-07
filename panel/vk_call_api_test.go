@@ -13,6 +13,10 @@ func TestVKParseAPIError(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "VK API 5") {
 		t.Fatalf("got %v", err)
 	}
+	err = vkParseAPIError([]byte(`{"error":{"error_code":5,"error_msg":"User authorization failed: access_token was given to another ip address"}}`))
+	if err == nil || !strings.Contains(err.Error(), "другого IP") {
+		t.Fatalf("expected a session repair message for the IP-bound token, got %v", err)
+	}
 	if vkParseAPIError([]byte(`{"response":{"id":1}}`)) != nil {
 		t.Fatal("expected nil for ok response")
 	}

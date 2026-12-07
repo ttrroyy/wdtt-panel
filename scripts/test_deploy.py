@@ -157,7 +157,10 @@ class InstallerCommandLine(unittest.TestCase):
                 code = script.replace('/etc/wdtt/', root+'/')
                 if previous: Path(root, 'role').write_text(previous+'\n')
                 Path(root, 'installation.json').write_text(json.dumps(dict(protocols=['wdtt', 'dnstt'])))
-                env = dict(os.environ, ROOT=root, REQUESTED_ROLE=requested, SOURCE_DIR=str(Path(__file__).resolve().parent.parent))
+                # The legacy role probe must also use the fixture, independent of the host installation.
+                Path(root, 'scripts').mkdir()
+                Path(root, 'scripts', 'frontend.py').write_text('')
+                env = dict(os.environ, ROOT=root, REQUESTED_ROLE=requested, SOURCE_DIR=root)
                 env.pop('WDTT_PROTOCOLS', None)
                 if protocols is not None: env['WDTT_PROTOCOLS'] = protocols
                 out = subprocess.run(['bash', '-c', 'set -eu\n'+code+'\necho "$INSTALL_ROLE|${WDTT_PROTOCOLS-unset}"'], env=env, capture_output=True, text=True, check=True).stdout
@@ -173,6 +176,31 @@ class InstallerCommandLine(unittest.TestCase):
 
     def test_bad_usage_prints_help(self):
         self.assertIn('[[ $# -le 1 ]] || { echo "$USAGE" >&2; exit 1; }', self.text)
+
+    def test_low_memory_swap_cleanup_after_install_error(self):
+        setup = self.text[self.text.index('cleanup_build_swap()'):self.text.index('if (( ! CHECK_ONLY )); then setup_build_memory')]
+        setup = setup.replace('/var/cache/wdtt-build', '"$SWAP_TEST_DIR"')
+        for can_enable in (True, False):
+            with self.subTest(can_enable=can_enable), tempfile.TemporaryDirectory() as root:
+                shell = '''
+set -euo pipefail
+awk() { echo "1048576 0"; }
+dd() { :; }
+mkswap() { :; }
+swapon() { printf 'on\\n' >> "$SWAP_TEST_DIR/events"; [[ "$CAN_ENABLE" == yes ]]; }
+swapoff() { printf 'off\\n' >> "$SWAP_TEST_DIR/events"; }
+step() { :; }
+''' + setup + '''
+setup_build_memory
+[[ "$GOFLAGS" == *-p=1 && "$CARGO_BUILD_JOBS" == 1 ]]
+[[ -f "$BUILD_SWAP" ]]
+exit 19
+'''
+                env = dict(os.environ, SWAP_TEST_DIR=root, CAN_ENABLE='yes' if can_enable else 'no')
+                out = subprocess.run(['bash', '-c', shell], env=env, capture_output=True, text=True)
+                self.assertEqual(out.returncode, 19, out.stderr)
+                self.assertEqual(Path(root, 'events').read_text().splitlines(), ['on', 'off'] if can_enable else ['on'])
+                self.assertFalse(list(Path(root).glob('install-swap.*')))
 
 
 if __name__ == '__main__': unittest.main()

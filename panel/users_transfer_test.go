@@ -36,17 +36,17 @@ func TestUsersTransferKeepsExistingUsersAndRollsBackOnLimit(t *testing.T) {
 		{Password: "fixture-transfer", Settings: PasswordEntry{Comment: "Fixture", TotalBytes: 1234}, Inbounds: []string{"mrtt", "qwdtt"}},
 		{Password: "fixture-extra"},
 	}
-	if _, _, err := importUsers(users, 2); err == nil {
+	if _, _, err := importUsers(users, 2, true); err == nil {
 		t.Fatal("expected user limit error")
 	}
 	if count, err := paneldb.UserCount(panelDB); err != nil || count != 1 {
 		t.Fatalf("limit failure changed database, count=%d, error=%v", count, err)
 	}
-	created, skipped, err := importUsers(users[:2], 10)
+	created, skipped, err := importUsers(users[:2], 10, true)
 	if err != nil || created != 1 || skipped != 1 {
 		t.Fatalf("import: created=%d skipped=%d err=%v", created, skipped, err)
 	}
-	created, skipped, err = importUsers(users[:2], 10)
+	created, skipped, err = importUsers(users[:2], 10, true)
 	if err != nil || created != 0 || skipped != 2 {
 		t.Fatalf("retry: created=%d skipped=%d err=%v", created, skipped, err)
 	}

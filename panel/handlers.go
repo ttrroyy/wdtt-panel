@@ -113,20 +113,12 @@ func (a *App) serverIP() string {
 	return strings.Fields(out)[0]
 }
 
-func (a *App) enrichUserSub(u map[string]interface{}, entry *PasswordEntry, bundles map[string]protocolSubscription) {
+func (a *App) enrichUserSub(u map[string]interface{}, entry *PasswordEntry) {
 	if u == nil || entry == nil {
 		return
 	}
 	u["sub_id"] = entry.SubID
 	u["sub_url"] = a.buildSubURL(entry.SubID)
-	if bundle, ok := bundles[entry.SubID]; ok {
-		if sessions, observed := bundle.liveSessions(time.Now()); observed {
-			u["protocol_sessions"] = sessions
-			if sessions > 0 && !entry.IsDeactivated && !isPasswordExpired(entry) {
-				u["online"] = true
-			}
-		}
-	}
 }
 
 func (a *App) handleUsersList(w http.ResponseWriter, r *http.Request) {
@@ -140,14 +132,13 @@ func (a *App) handleUsersList(w http.ResponseWriter, r *http.Request) {
 	inbound, _ := loadWdttInbound()
 	linkHost := a.resolveLinkHost(inbound)
 	stats := loadServerStats()
-	bundles := readLocalProtocolSubscriptions()
 	mainSub := ""
 	if mainEntry, ok := db.Passwords[db.MainPassword]; ok && mainEntry != nil {
 		mainSub = a.buildSubURL(mainEntry.SubID)
 	}
 	users := []map[string]interface{}{mainUserRow(db, stats, inbound, linkHost, a.cfg.SubTitle, mainSub)}
 	if mainEntry, ok := db.Passwords[db.MainPassword]; ok {
-		a.enrichUserSub(users[0], mainEntry, bundles)
+		a.enrichUserSub(users[0], mainEntry)
 	}
 	for pass, entry := range db.Passwords {
 		if pass == db.MainPassword {
@@ -187,9 +178,11 @@ func (a *App) handleUsersList(w http.ResponseWriter, r *http.Request) {
 			"link":             buildWdttLink(linkHost, pass, a.cfg.SubTitle, entry.VkHash, entry, inbound, a.buildSubURL(entry.SubID)),
 			"vk_hash":          entry.VkHash,
 		}
-		a.enrichUserSub(u, entry, bundles)
+		a.enrichUserSub(u, entry)
 		users = append(users, u)
 	}
+	bundles := readProtocolSubscriptions(readLocalProtocolSubscriptions())
+	now := time.Now()
 	for _, u := range users {
 		id, _ := u["sub_id"].(string)
 		protocols, err := paneldb.UserProtocols(panelDB, id)
@@ -198,8 +191,15 @@ func (a *App) handleUsersList(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		u["inbounds"] = protocols
-		bundle, _ := loadProtocolSubscription(id)
+		bundle := bundles[id]
+		bundle.Connections = bundle.selectedConnections(protocols)
 		u["connections"] = bundle.Connections
+		if sessions, observed := bundle.liveSessions(now); observed {
+			u["protocol_sessions"] = sessions
+			if active, _ := u["active"].(bool); active && sessions > 0 {
+				u["online"] = true
+			}
+		}
 		up, _ := u["up_bytes"].(int64)
 		down, _ := u["down_bytes"].(int64)
 		up += bundle.UpBytes
@@ -315,7 +315,7 @@ func (a *App) handleUserAdd(w http.ResponseWriter, r *http.Request) {
 		if req.Count < 1 {
 			req.Count = 1
 		}
-		created, err := addUserPasswords(req.Count)
+		created, err := addUserPasswords(req.Count, req.Inbounds)
 		if err != nil {
 			jsonError(w, err.Error(), 400)
 			return

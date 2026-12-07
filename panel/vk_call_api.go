@@ -14,8 +14,8 @@ const (
 	vkCallAppID      = "6287487"
 	vkCallAPIVersion = "5.280"
 	// Cookie/creator API host — flipped vk.com→vk.ru (anton48 build 171).
-	vkCallWebHost    = "vk.ru"
-	vkCallUserAgent  = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
+	vkCallWebHost   = "vk.ru"
+	vkCallUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
 )
 
 var vkCallHTTPClient = &http.Client{Timeout: 60 * time.Second}
@@ -85,6 +85,9 @@ func vkParseAPIError(body []byte) error {
 	}
 	if json.Unmarshal(body, &wrap) != nil || wrap.Error.Code == 0 {
 		return nil
+	}
+	if wrap.Error.Code == 5 && strings.Contains(strings.ToLower(wrap.Error.Message), "another ip address") {
+		return fmt.Errorf("VK API 5: токен выдан для другого IP. Войдите в VK заново в Лаборатории аккаунтов, чтобы VPS получила токен из сессии")
 	}
 	return fmt.Errorf("VK API %d: %s", wrap.Error.Code, wrap.Error.Message)
 }

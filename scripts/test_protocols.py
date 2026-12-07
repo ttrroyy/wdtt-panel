@@ -94,7 +94,7 @@ class ProtocolTests(unittest.TestCase):
                 self.assertEqual([c[0][0] for c in calls],['--provider-list'])
                 with self.assertRaisesRegex(ValueError,'неизвестный аккаунт'):
                     p.mrtt.apply_lab({'accounts':{},'users':{'sub':{'vk':'vk-1'}}})
-        self.assertEqual(p.mrtt.user_accounts('sub'),{'vk':'vk-1'})
+        self.assertEqual(p.mrtt.user_accounts('sub',p.mrtt.lab()),{'vk':'vk-1'})
 
     def test_mrtt_lab_first_import_and_removal(self):
         self.present={'old':'max'}
@@ -151,8 +151,9 @@ class ProtocolTests(unittest.TestCase):
 
     def test_zero_days_and_zero_limits_are_unlimited(self):
         with patch.object(p,'request',return_value={'password':'test-password'}) as request:
-            p.create_user('qwdtt',{'name':'Test','vk_hash':'hash','days':0,'total_bytes':0,'max_mbps':0})
+            p.create_user('qwdtt',{'name':'Test','vk_hash':'hash','days':0,'total_bytes':0,'max_mbps':0,'max_devices':0})
             self.assertEqual(request.call_args.args[2]['days'],0)
+            self.assertEqual(request.call_args.args[2]['max_devices'],1)
         with p.locked():entry=p.state()['users']['qwdtt']['test-password']
         self.assertEqual(entry['total_bytes'],0)
         self.assertEqual(entry['max_mbps'],0)

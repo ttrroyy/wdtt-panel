@@ -86,7 +86,7 @@ func (a *App) handleUsersImport(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	created, skipped, err := importUsers(file.Users, inboundMaxUsers())
+	created, skipped, err := importUsers(file.Users, inboundMaxUsers(), true)
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusBadRequest)
 		return
@@ -101,7 +101,7 @@ func (a *App) handleUsersImport(w http.ResponseWriter, r *http.Request) {
 	jsonOK(w, map[string]any{"created": created, "skipped": skipped, "warning": warning})
 }
 
-func importUsers(users []userTransfer, maxUsers int) (created, skipped int, err error) {
+func importUsers(users []userTransfer, maxUsers int, skipDuplicates bool) (created, skipped int, err error) {
 	if !panelDBEnabled() {
 		return 0, 0, fmt.Errorf("База данных панели недоступна")
 	}
@@ -135,6 +135,9 @@ func importUsers(users []userTransfer, maxUsers int) (created, skipped int, err 
 			return 0, 0, err
 		}
 		if count == 0 {
+			if !skipDuplicates {
+				return 0, 0, fmt.Errorf("пароль уже существует, повторите создание")
+			}
 			skipped++
 			continue
 		}

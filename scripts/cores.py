@@ -7,7 +7,6 @@ SHA-256 makes the installer build on the VPS as before.
 """
 import argparse
 import hashlib
-import io
 import json
 import os
 from pathlib import Path
@@ -63,14 +62,11 @@ def unpack(archive, destination, required):
     destination.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=destination) as folder:
         staging = Path(folder)
-        with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
-            members = tar.getmembers()
-            for member in members:
+        with tarfile.open(fileobj=archive, mode='r|*') as tar:
+            for member in tar:
                 target = staging / member.name
                 if member.issym() or member.islnk() or not (member.isfile() or member.isdir()) or not target.resolve().is_relative_to(staging.resolve()):
                     raise ValueError('Unsafe cores archive entry: ' + member.name)
-            for member in members:
-                target = staging / member.name
                 if member.isdir():
                     target.mkdir(parents=True, exist_ok=True)
                     continue
@@ -92,22 +88,28 @@ def fetch(destination, opener=urllib.request.urlopen, machine=None, glibc=None):
         print('Готовые ядра не подходят этой системе (нужен glibc 2.35+), ядра соберутся на VPS', flush=True)
         return False
     tag, name = 'cores-' + fingerprint(), asset(machine)
-    try:
-        with opener(url(name, tag), timeout=600) as response:
-            archive = response.read()
-        with opener(url(name + '.sha256', tag), timeout=60) as response:
-            digest = response.read().decode().split()[0]
-    except Exception as error:
-        print(f'Готовые ядра недоступны ({error}), ядра соберутся на VPS', flush=True)
-        return False
-    if hashlib.sha256(archive).hexdigest() != digest:
-        print('Готовые ядра: SHA-256 не совпадает, ядра соберутся на VPS', flush=True)
-        return False
-    try:
-        unpack(archive, destination, expected())
-    except (ValueError, tarfile.TarError) as error:
-        print(f'Готовые ядра не приняты ({error}), ядра соберутся на VPS', flush=True)
-        return False
+    destination.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryFile(dir=destination) as archive:
+        checksum = hashlib.sha256()
+        try:
+            with opener(url(name + '.sha256', tag), timeout=60) as response:
+                digest = response.read().decode().split()[0]
+            with opener(url(name, tag), timeout=600) as response:
+                for block in iter(lambda: response.read(1 << 20), b''):
+                    archive.write(block)
+                    checksum.update(block)
+        except Exception as error:
+            print(f'Готовые ядра недоступны ({error}), ядра соберутся на VPS', flush=True)
+            return False
+        if checksum.hexdigest() != digest:
+            print('Готовые ядра: SHA-256 не совпадает, ядра соберутся на VPS', flush=True)
+            return False
+        archive.seek(0)
+        try:
+            unpack(archive, destination, expected())
+        except (ValueError, tarfile.TarError) as error:
+            print(f'Готовые ядра не приняты ({error}), ядра соберутся на VPS', flush=True)
+            return False
     print('Готовые ядра скачаны и проверены', flush=True)
     return True
 
