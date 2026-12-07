@@ -42,18 +42,19 @@ func Decode(link string) (Payload, error) {
 		}
 	}
 	var legacy struct {
-		Vpn  string `json:"vpn"`
-		Name string `json:"name"`
-		Ps   string `json:"ps"`
-		IP   string `json:"ip"`
-		Add  string `json:"add"`
-		Dtls int    `json:"dtls"`
-		Raw  int    `json:"raw"`
-		Pass string `json:"pass"`
-		Id   string `json:"id"`
-		Did  string `json:"did"`
-		Hash string `json:"hash"`
-		Sub  string `json:"sub"`
+		Vpn    string `json:"vpn"`
+		Name   string `json:"name"`
+		Ps     string `json:"ps"`
+		IP     string `json:"ip"`
+		Add    string `json:"add"`
+		Dtls   int    `json:"dtls"`
+		Wg     int    `json:"wg"`
+		Raw    int    `json:"raw"`
+		Pass   string `json:"pass"`
+		Id     string `json:"id"`
+		Did    string `json:"did"`
+		Hash   string `json:"hash"`
+		Sub    string `json:"sub"`
 		WbRoom string `json:"wb_room"`
 	}
 	if err := json.Unmarshal(data, &legacy); err != nil {
@@ -64,6 +65,7 @@ func Decode(link string) (Payload, error) {
 	p.Ps = p.Name
 	p.IP = strings.TrimSpace(firstNonEmpty(legacy.IP, legacy.Add))
 	p.Dtls = legacy.Dtls
+	p.Wg = legacy.Wg
 	p.Raw = legacy.Raw
 	p.Pass = strings.TrimSpace(firstNonEmpty(legacy.Pass, legacy.Id))
 	p.Did = legacy.Did
