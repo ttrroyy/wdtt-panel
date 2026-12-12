@@ -161,7 +161,7 @@ def rpc(payload):
     if op=='state':return snapshot()
     if op=='protocols':
         request=payload['request']
-        if request.get('op')=='create':request['host']=read(BASE/'installation.json',{}).get('public_ip','')
+        if request.get('op')=='create' and request.get('engine')!='olcrtc':request['host']=read(BASE/'installation.json',{}).get('public_ip','')
         result=local_api(request)
         if request.get('protocol')=='wdtt' and request.get('op') in ('create','enable','disable','delete'):
             cfg=agent('inbound',{});cfg['enable']=request['op'] in ('create','enable');agent('inbound-save',cfg)

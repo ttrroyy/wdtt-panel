@@ -7,6 +7,13 @@ from unittest.mock import patch
 import fleet
 
 class FleetTests(unittest.TestCase):
+    def test_create_preserves_jitsi_url_only_for_olcrtc(self):
+        with patch.object(fleet, 'local_api', side_effect=lambda data: data), patch.object(fleet, 'read', return_value={'public_ip':'192.0.2.1'}):
+            for engine, expected in [('olcrtc', 'https://meet.example.org/jitsi/'), ('openflux', '192.0.2.1')]:
+                request = dict(op='create', engine=engine, host='https://meet.example.org/jitsi/')
+                self.assertEqual(fleet.rpc(dict(op='protocols', request=request))['host'], expected)
+
+
     def test_rename_keeps_node_identity_and_private_fields(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(fleet,'ROOT',Path(folder)), patch.object(fleet,'ensure_local'):
             node=dict(id='n-one',name='Before',address='192.0.2.1',api_key='private')

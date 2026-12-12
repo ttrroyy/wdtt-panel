@@ -87,7 +87,7 @@ func (a *App) handleProtocols(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if op == "create" {
+	if op == "create" && req["engine"] != "olcrtc" {
 		req["host"] = a.serverIP()
 	}
 	body, err := json.Marshal(req)

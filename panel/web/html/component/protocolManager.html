@@ -46,7 +46,7 @@
     <a-form layout="vertical">
       <a-form-item label="Примечание"><a-input v-model.trim="createForm.remark" :max-length="128"></a-input></a-form-item>
       <template v-if="creation && creation.engine==='olcrtc'">
-        <a-form-item label="HTTPS-адрес Jitsi"><a-input v-model.trim="createForm.host" placeholder="https://meet.example.org"></a-input></a-form-item>
+        <a-form-item label="Базовый HTTPS-адрес Jitsi без имени комнаты"><a-input v-model.trim="createForm.host" placeholder="https://meet.example.org"></a-input></a-form-item>
       </template>
       <template v-else-if="creation && creation.engine!=='openflux'">
         <a-form-item label="Делегированная DNS-зона"><a-input v-model.trim="createForm.zone" placeholder="t.example.org"></a-input></a-form-item>
@@ -76,7 +76,7 @@ Vue.component('protocol-manager', {
   async selectNode(id){this.nodeID=id;activeNodeID=id;history.replaceState(null,'',basePath+'panel/connections?node='+encodeURIComponent(id));await this.load();},
   async change(row,op){await this.perform(async()=>{await this.call({op,protocol:row.id});});await this.load();},
   addProfile(row){if(!row.template){this.change(row,'create');return;}const dns=this.profiles.find(p=>p.present && p.engine && !['openflux','olcrtc'].includes(p.engine));const fields=dns?.settings_sections?.flatMap(s=>s.fields)||[];this.creation=row;this.createForm={remark:row.name,host:'',zone:fields.find(f=>f.key==='zone')?.value||'',ns:fields.find(f=>f.key==='ns')?.value||''};this.creating=true;},
-  async createProfile(){await this.perform(async()=>{await this.call({...this.createForm,op:'create',engine:this.creation.engine});this.creating=false;});await this.load();},
+  async createProfile(){await this.perform(async()=>{await this.call({...this.createForm,op:'create',engine:this.creation.engine});this.creating=false;await this.load();});},
   deleteProfile(row){this.$confirm({title:'Удалить '+row.name+'?',content:'Настройки и пользователи сохранятся для повторного создания.',okText:'Удалить',cancelText:'Отмена',okType:'danger',onOk:()=>this.change(row,'delete')});},
   edit(row){if(row.id==='wdtt'){this.$emit('edit-wdtt');return;}this.selected=row;const form={};for(const section of row.settings_sections || [])for(const field of section.fields)if(!field.readonly)form[field.key]=field.key==='enabled'?row.enabled:field.value;this.form=form;this.editing=true;},
   async saveSettings(){await this.perform(async()=>{await this.call({...this.form,op:'update',protocol:this.selected.id});this.editing=false;});await this.load();},
