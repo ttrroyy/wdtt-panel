@@ -43,7 +43,7 @@ def patch(root, name, pool):
         text = text.replace('parsed < 1 || parsed > 365', 'parsed < 0 || parsed > 3650')
         text = text.replace('days must be between 1 and 365', 'days must be between 0 and 3650')
         for old, new in (('ExpiresAt:  time.Now().Add(time.Duration(days) * 24 * time.Hour).Unix(),', 'ExpiresAt:  protocolExpiry(days),'),
-                         ('entry.ExpiresAt = time.Now().Add(time.Duration(parsed) * 24 * time.Hour).Unix()', 'entry.ExpiresAt = protocolExpiry(parsed)')):
+                         ('updated.ExpiresAt = time.Now().Add(time.Duration(parsed) * 24 * time.Hour).Unix()', 'updated.ExpiresAt = protocolExpiry(parsed)')):
             if old not in text:
                 raise ValueError(f'Upstream changed: admin_api.go: missing {old!r}')
             text = text.replace(old, new)

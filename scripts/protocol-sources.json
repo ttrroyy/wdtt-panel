@@ -6,7 +6,7 @@
   },
   "wdtt-plus": {
     "repo": "Ivan4537/WDTT-Plus",
-    "revision": "f706ccd373685bbde20cae33b2b7f400e8335ecc",
+    "revision": "d5b1048bf8adceb173bd6bbd6f4b042714a55055",
     "pool": 68
   },
   "csqtt-2.1.9": {
@@ -26,7 +26,7 @@
   },
   "mrtt": {
     "repo": "ttrroyy/MRTT",
-    "revision": "273ae67196213e745b498b5f492748dcd2cd5b43",
+    "revision": "1270b55f9d1b73d46f3b5fc32a280c7ca3486ce5",
     "pool": 75
   },
   "csqtt-2.5.3-community": {
@@ -47,7 +47,7 @@
   },
   "mdtt": {
     "repo": "ttrroyy/MRTT",
-    "revision": "273ae67196213e745b498b5f492748dcd2cd5b43",
+    "revision": "1270b55f9d1b73d46f3b5fc32a280c7ca3486ce5",
     "pool": 75
   }
 }
