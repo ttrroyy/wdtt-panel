@@ -373,7 +373,7 @@ class ProtocolTests(unittest.TestCase):
             with patch.object(p,'users',return_value=[dict(password='p@ss',vk_hash='abc+def,second/hash',link=original)]), patch.object(p,'settings',return_value={'secret':'owner','host':'vpn.example'}):
                 row=p.display_users(name)[0]
             if name=='csqtt-2.5.0': self.assertEqual(row['link'],original)
-            else: self.assertEqual(row['link'],'csqtt://connect?v=2&host=vpn.example&peer=56300&password=p%40ss&hashes=abc%2Bdef+second%2Fhash')
+            else: self.assertEqual(row['link'],'csqtt://connect?v=2&host=vpn.example&peer=56300&password=p%40ss&csqtt_version=2.1.9&hashes=abc%2Bdef+second%2Fhash')
 
     def test_csqtt_does_not_send_duplicate_serde_aliases(self):
         for name,key,absent in [('csqtt-2.1.9','dtls_port','peer_port'),('csqtt-2.5.0','peer_port','dtls_port')]:
