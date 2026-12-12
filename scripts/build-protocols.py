@@ -38,16 +38,10 @@ def patch(root, name, pool):
         p = root/'server/admin_api.go'
         replace(p, 'days := 30', 'days := 0')
         text = p.read_text(encoding='utf-8')
-        if text.count('parsed < 1 || parsed > 365') != 2:
-            raise ValueError('Upstream changed: admin_api.go: days validation')
-        text = text.replace('parsed < 1 || parsed > 365', 'parsed < 0 || parsed > 3650')
-        text = text.replace('days must be between 1 and 365', 'days must be between 0 and 3650')
-        for old, new in (('ExpiresAt:  time.Now().Add(time.Duration(days) * 24 * time.Hour).Unix(),', 'ExpiresAt:  protocolExpiry(days),'),
-                         ('updated.ExpiresAt = time.Now().Add(time.Duration(parsed) * 24 * time.Hour).Unix()', 'updated.ExpiresAt = protocolExpiry(parsed)')):
-            if old not in text:
-                raise ValueError(f'Upstream changed: admin_api.go: missing {old!r}')
-            text = text.replace(old, new)
-        text += '\nfunc protocolExpiry(days int) int64 {\n\tif days == 0 {\n\t\treturn 0\n\t}\n\treturn time.Now().Add(time.Duration(days) * 24 * time.Hour).Unix()\n}\n'
+        if text.count('parsed < 0 || parsed > 365') != 2 or text.count('expiryAfterDays(') < 2:
+            raise ValueError('Upstream changed: admin_api.go: days validation or expiry')
+        text = text.replace('parsed < 0 || parsed > 365', 'parsed < 0 || parsed > 3650')
+        text = text.replace('days must be between 0 and 365', 'days must be between 0 and 3650')
         p.write_text(text, encoding='utf-8')
         # The panel keeps the MDTT state of the inbound in its own folder.
         replace(root/'server/turn_binding.go', '"/etc/mdtt/current"', '"/etc/wdtt/protocols/mrtt/mdtt/current"')
