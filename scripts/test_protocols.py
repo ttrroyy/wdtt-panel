@@ -20,6 +20,19 @@ firewall=load('panel_firewall','panel-firewall.py')
 
 
 class ProtocolTests(unittest.TestCase):
+    def test_tarvis_is_unambiguous_and_escapes_credentials(self):
+        import urllib.parse
+        cfg=dict(host='2001:db8::1',secret='owner',wg_port=56201,client_port=9000)
+        row=dict(password='test+value&1',name='Тест + 1',vk_hash='retired')
+        with patch.object(p,'users',return_value=[row]),patch.object(p,'protocol_config',return_value=cfg):
+            link=p.display_users('wdtt-plus')[0]['link']
+        self.assertTrue(link.startswith('wdtt://connect?v=1&'))
+        query=urllib.parse.parse_qs(urllib.parse.urlsplit(link).query,keep_blank_values=True)
+        self.assertEqual(query['password'],[row['password']])
+        self.assertEqual(query['host'],[cfg['host']])
+        self.assertEqual(query['name'],[row['name']])
+        self.assertEqual(query['hashes'],[''])
+
     def setUp(self):
         p.edge.configure(vars(p))
         self.temp=tempfile.TemporaryDirectory()

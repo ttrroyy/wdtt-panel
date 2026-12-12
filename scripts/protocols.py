@@ -30,12 +30,12 @@ WORKSPACE_HOST = 'calls.myteam.mail.ru'
 PROFILES = {
     'wdtt': {'name': 'WDTT', 'port': 56000, 'pool': 66, 'index': 0, 'ifaces': ['wdtt0', 'wdtt-raw']},
     'qwdtt': {'name': 'qWDTT', 'port': 56100, 'pool': 67, 'index': 1, 'ifaces': ['wdtt0', 'wdttraw0']},
-    'wdtt-plus': {'name': 'WDTT Plus', 'port': 56200, 'pool': 68, 'index': 2, 'ifaces': ['wdtt0']},
+    'wdtt-plus': {'name': 'TARVIS (WDTT Plus)', 'port': 56200, 'pool': 68, 'index': 2, 'ifaces': ['wdtt0']},
     'csqtt-2.1.9': {'name': 'CSQTT 2.1.9', 'port': 56300, 'pool': 69, 'index': 3, 'ifaces': ['csqtt1']},
     'csqtt-2.5.0': {'name': 'CSQTT 2.5.0', 'port': 56400, 'pool': 71, 'index': 4, 'ifaces': ['csqtt1']},
     'mrtt': {'name':'MRTT','port':56800,'pool':75,'index':7,'ifaces':['mrtt1']},
     'freeturn': {'name': 'FreeTurn', 'port': 56500, 'pool': 72, 'index': 5, 'ifaces': ['ftwg0']},
-    'csqtt-2.5.3-community': {'name':'CSQTT 2.5.3 (community)','port':56700,'pool':74,'prefix':24,'max_users':248,'index':6,'ifaces':['csqtt1']},
+    'csqtt-2.5.3-community': {'name':'CSQTTR 2.5.3','port':56700,'pool':74,'prefix':24,'max_users':248,'index':6,'ifaces':['csqtt1']},
 }
 
 PROFILES.update(edge.catalog(ROOT))
@@ -500,12 +500,16 @@ def display_users(name):
                                                               **({'direct':row.get('direct_port') or cfg['direct_port']} if cfg['direct_enabled'] else {}),
                                                               **({'dk':row['diag_key']} if row.get('diag_key') else {})})
         elif name=='wdtt-plus':
-            row['link']=f'wdtt://{cfg["host"]}:{port}:{cfg["wg_port"]}:{cfg["client_port"]}:{password}:{row.get("vk_hash","")}'
+            # A colon link also denotes legacy WDTT and is ambiguous on import.
+            row['link']='wdtt://connect?'+urllib.parse.urlencode({
+                'v':1,'host':cfg['host'],'dtls':port,'wg':cfg['wg_port'],'local':cfg['client_port'],
+                'password':password,'hashes':'','name':row['name']
+            },quote_via=urllib.parse.quote)
         elif name in ('csqtt-2.5.0','csqtt-2.5.3-community'):
             # Use the original server's encrypted URI, including its original hash encoding.
             if not row.get('link','').startswith('csqtt://'): raise ValueError('Сервер CSQTT не вернул ссылку')
         elif name=='csqtt-2.1.9':
-            row['link']='csqtt://connect?'+urllib.parse.urlencode({'v':2,'host':cfg['host'],'peer':port,'password':password},quote_via=urllib.parse.quote)
+            row['link']='csqtt://connect?'+urllib.parse.urlencode({'v':2,'host':cfg['host'],'peer':port,'password':password,'csqtt_version':'2.1.9'},quote_via=urllib.parse.quote)
             hashes=[value.strip() for value in (row.get('vk_hashes') or row.get('vk_hash','')).split(',') if value.strip()]
             if hashes: row['link']+='&hashes='+'+'.join(urllib.parse.quote(value,safe='') for value in hashes)
         elif name=='freeturn':
